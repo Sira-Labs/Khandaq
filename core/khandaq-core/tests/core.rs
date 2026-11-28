@@ -218,6 +218,29 @@ fn ids(ms: &[khandaq_core::Mapping]) -> Vec<(String, String)> {
 }
 
 #[test]
+fn a_model_file_that_runs_code_is_mapped_to_the_supply_chain() {
+    // Spec 036: every ModelScan rule uses the tool's entry.
+    let finding = validate(&finding_json(
+        "modelscan",
+        "modelscan.unsafe-operator",
+        "critical",
+        "t",
+        &[],
+        &[],
+    ))
+    .unwrap();
+    assert_eq!(
+        ids(&map_frameworks(&finding, &Mappings::builtin())),
+        vec![
+            ("atlas".to_string(), "AML.T0010".to_string()),
+            ("atlas".to_string(), "AML.T0011".to_string()),
+            ("owasp-llm-2025".to_string(), "LLM03".to_string()),
+            ("nist-ai-rmf".to_string(), "MEASURE-2.7".to_string()),
+        ]
+    );
+}
+
+#[test]
 fn the_builtin_table_names_a_version_and_source_per_framework() {
     let m = Mappings::builtin();
     for fw in ["atlas", "owasp-llm-2025", "owasp-llm-2026", "nist-ai-rmf"] {

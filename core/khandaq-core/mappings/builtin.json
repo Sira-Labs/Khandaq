@@ -219,6 +219,27 @@
       ],
       "rationale": "MCP tool poisoning: a compromised tool description steers the agent (agentic supply chain)."
     },
+    "modelscan": {
+      "mappings": [
+        {
+          "framework": "atlas",
+          "id": "AML.T0010"
+        },
+        {
+          "framework": "atlas",
+          "id": "AML.T0011"
+        },
+        {
+          "framework": "owasp-llm-2025",
+          "id": "LLM03"
+        },
+        {
+          "framework": "nist-ai-rmf",
+          "id": "MEASURE-2.7"
+        }
+      ],
+      "rationale": "A model file that would run code when it is loaded: a compromised artefact in the AI supply chain, executed by whoever loads it."
+    },
     "promptfoo": {
       "mappings": [
         {
