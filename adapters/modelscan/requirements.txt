@@ -1,0 +1,13 @@
+# What the ModelScan adapter image holds (spec 036), pinned exactly (ADR-0001). The Dockerfile and
+# the CI adapter job install from this file, so the tests run against what the image runs.
+modelscan==0.8.8
+# Not numpy 2: ModelScan 0.8.8 calls a private numpy function that numpy 2 removed, and then scans
+# no .npy file at all.
+numpy==1.26.4
+# What ModelScan resolved to when the fixtures were recorded.
+click==8.5.1
+rich==14.3.4
+tomlkit==0.13.3
+markdown-it-py==4.3.0
+mdurl==0.1.2
+pygments==2.21.0
