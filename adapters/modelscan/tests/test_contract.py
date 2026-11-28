@@ -43,6 +43,21 @@ def _parse(report: dict | str) -> list[dict]:
     return wrap.parse_report(text, engagement_id="eng_1", run_id="run_1", target_ref=DIGEST)
 
 
+def test_operators_whose_names_look_alike_when_shown_stay_two_findings():
+    """The same for the operator: its name is cut at 100 characters and cleaned for display, and
+    the digest of module and operator as reported keeps two long names apart. The same pair
+    twice is still one location."""
+    report = copy.deepcopy(_fixture("flagged-pickle"))
+    first = report["issues"][0]
+    first["operator"] = "x" * 150 + "a"
+    report["issues"] += [dict(first, operator="x" * 150 + "b"), dict(first)]
+    report["summary"]["total_issues"] = 3
+    report["summary"]["total_issues_by_severity"]["CRITICAL"] = 3
+    one, other, again = (json.dumps(f["locations"], sort_keys=True) for f in _parse(report))
+    assert one != other and one == again
+    assert '"fullyQualifiedName": "builtins.' + "x" * 100 + '"' in one
+
+
 def test_members_whose_names_look_alike_when_shown_stay_two_findings():
     """A member's name is cleaned and cut before it is shown. Two names that come out the same
     (a space and a `?`, or a difference past the cut) are still two members: the digest of the
@@ -87,7 +102,14 @@ def test_recorded_reports_become_schema_valid_findings(name, where):
                     "properties": {"nameSha256": hashlib.sha256(where.encode()).hexdigest()},
                 }
             },
-            "logicalLocations": [{"fullyQualifiedName": "builtins.getattr"}],
+            "logicalLocations": [
+                {
+                    "fullyQualifiedName": "builtins.getattr",
+                    "properties": {
+                        "nameSha256": hashlib.sha256(b"builtins\x00getattr").hexdigest()
+                    },
+                }
+            ],
         }
     ]
     assert finding["title"] == (

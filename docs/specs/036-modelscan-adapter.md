@@ -47,8 +47,8 @@ names, with the result in the same inbox as my other findings.
   it: `model.zip:<member>`). A finding's identity is therefore the operator **in that member**:
   the same operator in two members is two findings with their own fingerprints, the same
   operator twice in one member is one. The member's name is shown cleaned and cut; the location
-  also carries the SHA-256 of the name as reported, so two names that look alike when shown stay
-  two findings. The title names the operator and the member,
+  also carries the SHA-256 of the name as reported, and likewise of module and operator, so two
+  names that look alike when shown stay two findings. The title names the operator and the member,
   severity from the table, confidence `confirmed` (the operator is in the file; whether it is
   malicious is the assessor's judgement), evidence the report.
 - **Mapping table**: rule `modelscan` → ATLAS `AML.T0010` (AI supply chain compromise),
@@ -75,7 +75,9 @@ names, with the result in the same inbox as my other findings.
    (`.pkl`, `.npy`, …) and passes over the rest. `scan-coverage.json` lists the members scanned
    and counts and names the members not scanned, so a clean result can be read for what it is.
    An archive in which two members have the same name is refused before the tool runs (exit 2):
-   ModelScan opens a member by name and would scan the last one for both.
+   ModelScan opens a member by name and would scan the last one for both. So is one with two
+   names that ModelScan reports as the same (it tidies `a//b.pkl` to `a/b.pkl`); the coverage
+   compares members under the reported name.
 5. **Text from the file.** An operator or module name is text from the scanned file. In a finding
    it is limited to 100 characters of `[A-Za-z0-9_.-]`; anything else is shown as `?`. No message
    on standard error repeats text from the file.

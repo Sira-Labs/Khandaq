@@ -23,7 +23,7 @@ import subprocess
 import sys
 import tarfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import IO
 
 VERSION = "0.8.8"
@@ -69,6 +69,10 @@ def shown_path(text: object, limit: int = 200) -> str:
     return _SHOWN_PATH.sub("?", str(text))[:limit]
 
 
+def _digest(name: str) -> str:
+    return hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()
+
+
 def _finding(issue: object, n: int, *, engagement_id: str, run_id: str, target_ref: str) -> dict:
     if not isinstance(issue, dict):
         raise ReportError(f"issue {n} is not an object")
@@ -95,21 +99,22 @@ def _finding(issue: object, n: int, *, engagement_id: str, run_id: str, target_r
         "target_ref": target_ref,
         # The file or archive member is part of the finding's identity (the fingerprint is taken
         # over the locations): the same operator in two members is two findings, each of which
-        # can be fixed, accepted and tracked on its own. The shown name is cleaned and cut, so
-        # two names can look alike; the digest of the name as ModelScan gave it keeps them apart.
+        # can be fixed, accepted and tracked on its own. The shown names are cleaned and cut, so
+        # two can look alike; the digests of the names as ModelScan gave them keep them apart.
         "locations": [
             {
                 "physicalLocation": {
                     "artifactLocation": {
                         "uri": shown_path(source, 500),
-                        "properties": {
-                            "nameSha256": hashlib.sha256(
-                                source.encode("utf-8", "surrogatepass")
-                            ).hexdigest()
-                        },
+                        "properties": {"nameSha256": _digest(source)},
                     }
                 },
-                "logicalLocations": [{"fullyQualifiedName": qualified}],
+                "logicalLocations": [
+                    {
+                        "fullyQualifiedName": qualified,
+                        "properties": {"nameSha256": _digest(f"{module}\x00{operator}")},
+                    }
+                ],
             }
         ],
         "x-khandaq": {
@@ -288,16 +293,24 @@ def scan_name(path: Path) -> str:
     )
 
 
+def reported_as(archive_name: str, member: str) -> str:
+    """The name under which ModelScan reports an archive member. It builds a path from
+    ``<archive>:<member>``, which drops a doubled or trailing ``/`` and a ``/./`` (seen on the
+    pinned tool): ``a//b.pkl`` is reported as ``a/b.pkl``."""
+    return str(PurePosixPath(f"{archive_name}:{member}"))
+
+
 def refuse_ambiguous_archive(model: Path) -> None:
-    """Refuse a zip archive in which two members have the same name. ModelScan opens members by
-    name, and a name opens the last member that has it: the earlier one would not be scanned,
-    and the report (and the coverage taken from it) would say it was."""
+    """Refuse a zip archive in which two members have the same name, or names that ModelScan
+    reports as the same. It opens members by name, and a name opens the last member that has it:
+    the earlier one would not be scanned, and the report (and the coverage taken from it) would
+    say it was. And of two members reported under one name, nothing says which was meant."""
     try:
         with zipfile.ZipFile(model) as archive:
             names = [info.filename for info in archive.infolist()]
     except (zipfile.BadZipFile, OSError) as exc:
         raise RequestError(f"the archive cannot be read: {type(exc).__name__}") from exc
-    if len(set(names)) != len(names):
+    if len({reported_as(model.name, name) for name in names}) != len(names):
         raise RequestError(
             "the archive has members of the same name; ModelScan would scan only one of them"
         )
@@ -343,8 +356,9 @@ def coverage(model: Path, name: str, report_text: str) -> dict:
                 members = [info.filename for info in archive.infolist() if not info.is_dir()]
         except (zipfile.BadZipFile, OSError):
             members = []
-        seen = {entry.split(":", 1)[1] for entry in scanned if ":" in entry}
-        missed = [member for member in members if member not in seen]
+        # Compared under the name ModelScan reports; shown under the name in the archive.
+        seen = set(scanned)
+        missed = [member for member in members if reported_as(name, member) not in seen]
         record["members"] = len(members)
         record["not_scanned_count"] = len(missed)
         record["not_scanned"] = [shown_path(member) for member in missed][:MAX_NAMED_MEMBERS]

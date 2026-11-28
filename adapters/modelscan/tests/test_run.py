@@ -229,6 +229,24 @@ def test_an_archive_with_two_members_of_one_name_is_refused(tmp_path, monkeypatc
     code, out, _ = _main(tmp_path, monkeypatch, data.getvalue())
     assert code == 2 and out == b""
     assert "members of the same name" in capsys.readouterr().err
+    # ModelScan reports `a//b.pkl` as `a/b.pkl`: two members it cannot tell apart in its report.
+    alike = samples.archive({"a/b.pkl": samples.clean_pickle(), "a//b.pkl": samples.clean_pickle()})
+    code, out, _ = _main(tmp_path, monkeypatch, alike)
+    assert code == 2 and out == b""
+    assert "members of the same name" in capsys.readouterr().err
+
+
+def test_a_member_reported_under_a_tidied_name_counts_as_scanned(tmp_path, monkeypatch):
+    """One member `a//b.pkl` is scanned and reported as `a/b.pkl`. The coverage compares under
+    the reported name, so it is not listed as passed over; the finding is found."""
+    content = samples.archive({"a//b.pkl": samples.flagged_pickle()})
+    code, out, _ = _main(tmp_path, monkeypatch, content)
+    assert code == 0
+    files = _files(out)
+    assert len(files["findings.jsonl"].splitlines()) == 1
+    coverage = json.loads(files["scan-coverage.json"])
+    assert coverage["scanned"] == ["model.zip:a/b.pkl"]
+    assert coverage["members"] == 1 and coverage["not_scanned_count"] == 0
 
 
 @pytest.mark.parametrize(
