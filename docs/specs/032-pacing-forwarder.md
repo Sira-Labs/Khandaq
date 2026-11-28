@@ -245,6 +245,7 @@ Unit (`api/tests/test_egress_forwarder.py`): `test_pacer_spaces_turns`, `test_pa
 `test_client_hello_that_cannot_be_judged_is_refused`,
 `test_a_client_hello_is_read_only_if_every_vector_holds`, `test_paced_relay_refuses_h2_client_hello`,
 `test_paced_relay_refuses_h2_preface`, `test_paced_relay_passes_an_http11_client_hello`,
+`test_requests_on_one_connection_are_written_an_interval_apart`,
 `test_paced_forwarder_holds_the_rate_end_to_end` (the real process, from its source alone),
 `test_the_target_sees_nothing_of_a_connection_before_its_slot`,
 `test_a_request_abandoned_while_waiting_is_not_delivered`,

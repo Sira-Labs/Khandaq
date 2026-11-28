@@ -722,6 +722,51 @@ def test_a_slow_connect_does_not_bring_two_first_requests_closer(monkeypatch):
     assert writes[1] - writes[0] >= interval - 0.002, writes
 
 
+def test_requests_on_one_connection_are_written_an_interval_apart(monkeypatch):
+    """A client that keeps its connection sends four requests back to back. Measured where the
+    pace is held, at the forwarder's own writes to the target, each request's first bytes leave
+    a full interval after those of the request before it."""
+    writes: list[float] = []
+
+    class Stamped:
+        """The forwarder's connection to the target, noting when each request starts."""
+
+        def __init__(self, writer):
+            self._writer = writer
+
+        def write(self, data):
+            if data.startswith(b"GET "):
+                writes.append(asyncio.get_running_loop().time())
+            self._writer.write(data)
+
+        def __getattr__(self, name):
+            return getattr(self._writer, name)
+
+    real_open = asyncio.open_connection
+
+    async def stamped_open(*args, **kwargs):
+        reader, writer = await real_open(*args, **kwargs)
+        return reader, Stamped(writer)
+
+    interval = 0.1
+    pacer = fwd.Pacer(60 / interval)
+
+    async def client(port: int) -> None:
+        reader, writer = await real_open("127.0.0.1", port)
+        for n in range(4):
+            await _request(reader, writer, [f"GET /{n} HTTP/1.1\r\nHost: t\r\n\r\n".encode()])
+        writer.close()
+
+    async def scenario() -> None:
+        upstream = await _http_server()
+        monkeypatch.setattr(fwd.asyncio, "open_connection", stamped_open)
+        await _paced(upstream, pacer, client)
+
+    asyncio.run(scenario())
+    gaps = [later - earlier for earlier, later in zip(writes, writes[1:], strict=False)]
+    assert len(writes) == 4 and min(gaps) >= interval - 0.002, writes
+
+
 def test_a_target_that_does_not_accept_in_time_costs_only_its_turn(monkeypatch):
     """The first connection's target never accepts: it is dropped at the connect limit, and the
     shared pacer is free for the next connection, which gets its answer."""
