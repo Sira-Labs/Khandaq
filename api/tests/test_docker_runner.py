@@ -682,6 +682,42 @@ REMOVALS = [
 ]
 
 
+def test_a_setup_command_that_did_not_return_leaves_the_run_unsettled():
+    """Starting the forwarder is cut off at its time limit. The CLI was killed; the daemon may
+    still create the container. A removal right after finds nothing, and that is no proof: the
+    run is reported as having leftovers (it stays `running`) and recovery removes what is there
+    later. A command that returned an error is different: what it did not create is not there."""
+
+    def absent(name: str) -> CliResult:
+        kind = "network {} not found" if name.startswith("khq-net") else "No such container: {}"
+        return CliResult(1, b"", ("Error response from daemon: " + kind.format(name)).encode())
+
+    class CutOff(FakeCli):
+        def __call__(self, args, *, timeout=None, stdout_limit=None):
+            self.calls.append(list(args))
+            if args[0] == "run":
+                raise RunnerError("adapter did not finish within 120s")
+            if args[0] == "rm" or args[:2] == ["network", "rm"]:
+                return absent(args[-1])  # nothing there (yet)
+            return CliResult(0, b"", b"")
+
+    cli = CutOff(CliResult(0, GOOD_OUTPUT, b""))
+    with pytest.raises(LeftoversError, match="did not return in time"):
+        _runner(cli).run(_request())
+    assert ["rm", "--force", "khq-fwd-run_abc"] in cli.calls  # the removal was still tried
+
+    class Refused(CutOff):
+        def __call__(self, args, *, timeout=None, stdout_limit=None):
+            if args[0] == "run":
+                self.calls.append(list(args))
+                return CliResult(125, b"", b"docker: invalid reference format")
+            return super().__call__(args, timeout=timeout, stdout_limit=stdout_limit)
+
+    with pytest.raises(RunnerError, match="could not start the forwarder") as exc:
+        _runner(Refused(CliResult(0, GOOD_OUTPUT, b""))).run(_request())
+    assert not isinstance(exc.value, LeftoversError)
+
+
 def test_the_daemon_is_identified_by_its_own_id():
     from khandaq.adapters.docker import daemon_id
 

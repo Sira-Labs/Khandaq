@@ -306,6 +306,12 @@ class LeftoversError(RunnerError):
     still be relaying. The run must not be recorded as ended while that is so (spec 032)."""
 
 
+class SetupUnsettled(RunnerError):
+    """A command that creates one of the run's Docker objects was cut off at its time limit. The
+    daemon may still be carrying it out, so the object can appear after a removal reported it
+    absent."""
+
+
 def _names(run_id: str) -> tuple[str, str, str]:
     """(network, forwarder, adapter): the Docker objects of one run."""
     return f"khq-net-{run_id}", f"khq-fwd-{run_id}", f"khq-run-{run_id}"
@@ -320,6 +326,10 @@ _ABSENT = ("no such container: {name}", "no such network: {name}", "network {nam
 RESOLVER_SLOTS = 4
 _resolver_slots = threading.BoundedSemaphore(RESOLVER_SLOTS)
 _LEFTOVERS = "the run's containers or network could not be removed"
+_UNSETTLED = (
+    "a Docker command that sets the run up did not return in time; what it was creating may "
+    "still appear"
+)
 
 
 def daemon_id(cli: DockerCli | None = None) -> str:
@@ -611,6 +621,11 @@ class DockerRunner:
                     # Even if the env file could not be deleted: whether the run's containers
                     # are gone decides what may be recorded about the run.
                     removed = _remove(self.cli, run_id, credential)
+        except SetupUnsettled:
+            # A setup command was cut off at its time limit. The daemon may complete it after
+            # the removal above found nothing to remove, so "absent" proves nothing yet: the run
+            # stays `running`, and recovery removes what is there once the daemon has settled.
+            raise LeftoversError(_UNSETTLED) from None
         except Exception:
             if not removed:
                 # `from None`: the run's own error may hold the credential, and what matters now
@@ -703,7 +718,11 @@ class DockerRunner:
             )
 
     def _ok(self, args: list[str], what: str, credential: str | None = None) -> CliResult:
-        result = self.cli(args, timeout=SETUP_STEP_SECONDS)
+        try:
+            result = self.cli(args, timeout=SETUP_STEP_SECONDS)
+        except RunnerError as exc:
+            # The command was cut off; the daemon may still carry it out.
+            raise SetupUnsettled(f"could not {what}: {redact(str(exc), credential)}") from None
         if result.returncode != 0:
             # Redacted before the cut, as for the adapter's own stderr.
             detail = redact(result.stderr.decode("utf-8", "replace"), credential)
