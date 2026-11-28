@@ -58,8 +58,9 @@ names, with the result in the same inbox as my other findings.
    a pickle of protocol 2 or newer is `model.pkl`. Anything else is refused (exit 2): an HDF5 or
    TensorFlow file needs scanners this image does not carry, and a file that merely fails to look
    like a pickle must not be "scanned as a pickle" and come out clean.
-2. **The tool decides.** The wrapper calls `modelscan --path <file> --reporter json
-   --output-file <report>` and nothing else of the tool. ModelScan's exit codes 0 (no issue) and
+2. **The tool decides.** The wrapper calls `modelscan --path <file> --reporting-format json
+   --output-file <report>` and nothing else of the tool, from an empty directory (ModelScan reads
+   a `modelscan-settings.toml` from where it is started). ModelScan's exit codes 0 (no issue) and
    1 (issues) are results; every other code fails the run.
 3. **A scan that did not happen is not a clean scan.** The run fails (exit 2, no findings) when
    the report lists any error, when it lists no scanned file, when it is from another ModelScan
@@ -88,18 +89,18 @@ names, with the result in the same inbox as my other findings.
 
 ## Acceptance criteria
 
-- [ ] The parser turns a report recorded from ModelScan 0.8.8 into schema-valid findings with the
+- [x] The parser turns a report recorded from ModelScan 0.8.8 into schema-valid findings with the
       mapping, severity and evidence reference above, and yields none for a clean report.
-- [ ] A report with errors, with nothing scanned, from another version, with contradicting counts
+- [x] A report with errors, with nothing scanned, from another version, with contradicting counts
       or with a malformed issue is refused: exit 2 and no findings file.
-- [ ] With the pinned ModelScan installed, the wrapper scans a synthetic pickle, array file and
+- [x] With the pinned ModelScan installed, the wrapper scans a synthetic pickle, array file and
       archive handed over on standard input, finds the flagged operator in each, and reports a
       clean file as clean.
-- [ ] Content it cannot name, and content ModelScan cannot scan, end in exit 2 without findings.
-- [ ] `scan-coverage.json` names an archive's unscanned members.
-- [ ] The manifest validates; the image's packages are pinned; CI runs the tests with the real
+- [x] Content it cannot name, and content ModelScan cannot scan, end in exit 2 without findings.
+- [x] `scan-coverage.json` names an archive's unscanned members.
+- [x] The manifest validates; the image's packages are pinned; CI runs the tests with the real
       tool and fails if any is skipped.
-- [ ] `modelscan` is in the mapping table and not in the run registry.
+- [x] `modelscan` is in the mapping table and not in the run registry.
 
 ## Test cases
 
@@ -113,9 +114,12 @@ With the pinned tool (`adapters/modelscan/tests/test_run.py`):
 `test_content_that_cannot_be_named_is_refused`, `test_content_modelscan_cannot_scan_is_refused`,
 `test_an_archive_records_what_was_not_scanned`,
 `test_the_hand_over_takes_exactly_the_declared_model`,
-`test_nothing_but_the_tar_is_on_standard_output`, `test_the_recorded_fixtures_are_what_the_tool_writes`.
+`test_nothing_but_the_tar_is_on_standard_output`,
+`test_a_settings_file_in_the_model_cannot_steer_the_scan`,
+`test_the_recorded_fixtures_are_what_the_tool_writes`.
 API (`api/tests/test_adapter_registry.py`): `test_modelscan_is_not_runnable_yet`.
-Core (`core/khandaq-core/tests/core.rs`): the built-in table maps `modelscan.unsafe-operator`.
+Core (`core/khandaq-core/tests/core.rs`):
+`a_model_file_that_runs_code_is_mapped_to_the_supply_chain`.
 Security: every sample is synthetic and inert. The flagged samples name `builtins.getattr`
 applied to a string, which ModelScan lists as unsafe and which does nothing.
 
