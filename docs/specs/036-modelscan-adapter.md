@@ -46,7 +46,9 @@ names, with the result in the same inbox as my other findings.
   `<module>.<operator>` (logical) in the file or archive member (physical, as ModelScan names
   it: `model.zip:<member>`). A finding's identity is therefore the operator **in that member**:
   the same operator in two members is two findings with their own fingerprints, the same
-  operator twice in one member is one. The title names the operator and the member,
+  operator twice in one member is one. The member's name is shown cleaned and cut; the location
+  also carries the SHA-256 of the name as reported, so two names that look alike when shown stay
+  two findings. The title names the operator and the member,
   severity from the table, confidence `confirmed` (the operator is in the file; whether it is
   malicious is the assessor's judgement), evidence the report.
 - **Mapping table**: rule `modelscan` → ATLAS `AML.T0010` (AI supply chain compromise),

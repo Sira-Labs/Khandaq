@@ -8,6 +8,7 @@ container's paths. These tests need neither ModelScan nor the samples.
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -42,6 +43,27 @@ def _parse(report: dict | str) -> list[dict]:
     return wrap.parse_report(text, engagement_id="eng_1", run_id="run_1", target_ref=DIGEST)
 
 
+def test_members_whose_names_look_alike_when_shown_stay_two_findings():
+    """A member's name is cleaned and cut before it is shown. Two names that come out the same
+    (a space and a `?`, or a difference past the cut) are still two members: the digest of the
+    name as reported is part of the location, so their fingerprints differ."""
+    long = "model.zip:" + "d/" * 300
+    for one, other in (
+        ("model.zip:a b/data.pkl", "model.zip:a?b/data.pkl"),
+        (long + "x.pkl", long + "y.pkl"),
+    ):
+        report = copy.deepcopy(_fixture("flagged-archive"))
+        second = dict(report["issues"][0], source=other)
+        report["issues"][0]["source"] = one
+        report["issues"].append(second)
+        report["summary"]["total_issues"] = 2
+        report["summary"]["total_issues_by_severity"]["CRITICAL"] = 2
+        findings = _parse(report)
+        locations = [json.dumps(f["locations"], sort_keys=True) for f in findings]
+        shown = {f["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for f in findings}
+        assert len(shown) == 1 and len(set(locations)) == 2
+
+
 @pytest.mark.parametrize(
     ("name", "where"),
     [("flagged-pickle", "model.pkl"), ("flagged-archive", "model.zip:archive/data.pkl")],
@@ -59,7 +81,12 @@ def test_recorded_reports_become_schema_valid_findings(name, where):
     assert finding["target_ref"] == DIGEST
     assert finding["locations"] == [
         {
-            "physicalLocation": {"artifactLocation": {"uri": where}},
+            "physicalLocation": {
+                "artifactLocation": {
+                    "uri": where,
+                    "properties": {"nameSha256": hashlib.sha256(where.encode()).hexdigest()},
+                }
+            },
             "logicalLocations": [{"fullyQualifiedName": "builtins.getattr"}],
         }
     ]

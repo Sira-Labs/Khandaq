@@ -95,10 +95,20 @@ def _finding(issue: object, n: int, *, engagement_id: str, run_id: str, target_r
         "target_ref": target_ref,
         # The file or archive member is part of the finding's identity (the fingerprint is taken
         # over the locations): the same operator in two members is two findings, each of which
-        # can be fixed, accepted and tracked on its own.
+        # can be fixed, accepted and tracked on its own. The shown name is cleaned and cut, so
+        # two names can look alike; the digest of the name as ModelScan gave it keeps them apart.
         "locations": [
             {
-                "physicalLocation": {"artifactLocation": {"uri": shown_path(source, 500)}},
+                "physicalLocation": {
+                    "artifactLocation": {
+                        "uri": shown_path(source, 500),
+                        "properties": {
+                            "nameSha256": hashlib.sha256(
+                                source.encode("utf-8", "surrogatepass")
+                            ).hexdigest()
+                        },
+                    }
+                },
                 "logicalLocations": [{"fullyQualifiedName": qualified}],
             }
         ],
