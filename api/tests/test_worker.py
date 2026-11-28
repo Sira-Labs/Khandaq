@@ -266,11 +266,17 @@ def test_runs_a_lost_worker_left_running_are_failed_at_start(env):
     long_ago = dt.datetime.now(dt.UTC) - dt.timedelta(hours=3)
     with db.begin() as conn:
         conn.execute(
-            text("UPDATE runs SET state = 'running', started_at = :t WHERE id = :r"),
+            text(
+                "UPDATE runs SET state = 'running', docker_daemon = 'none', "
+                "started_at = :t WHERE id = :r"
+            ),
             {"t": long_ago, "r": run["id"]},
         )
         conn.execute(
-            text("UPDATE runs SET state = 'running', started_at = now() WHERE id = :r"),
+            text(
+                "UPDATE runs SET state = 'running', docker_daemon = 'none', "
+                "started_at = now() WHERE id = :r"
+            ),
             {"r": fresh["id"]},
         )
     with Session(db) as session:
@@ -298,7 +304,10 @@ def test_a_run_that_leaves_containers_behind_stays_running_and_is_audited(env):
     run = _queue(client, eng_id, tid)
     with db.begin() as conn:  # as the claim leaves it (other tests' runs may be queued too)
         conn.execute(
-            text("UPDATE runs SET state = 'running', started_at = now() WHERE id = :r"),
+            text(
+                "UPDATE runs SET state = 'running', docker_daemon = 'none', "
+                "started_at = now() WHERE id = :r"
+            ),
             {"r": run["id"]},
         )
     with Session(db) as session:
@@ -320,9 +329,14 @@ class _NeverRun:
 
 
 def _running(db, run_id: str) -> None:
-    with db.begin() as conn:  # as the claim leaves it (other tests' runs may be queued too)
+    # As the claim leaves it (other tests' runs may be queued too): running, and marked as not
+    # yet at Docker.
+    with db.begin() as conn:
         conn.execute(
-            text("UPDATE runs SET state = 'running', started_at = now() WHERE id = :r"),
+            text(
+                "UPDATE runs SET state = 'running', docker_daemon = 'none', "
+                "started_at = now() WHERE id = :r"
+            ),
             {"r": run_id},
         )
 
@@ -526,9 +540,18 @@ def test_recovery_keeps_no_lock_on_a_run_it_leaves_alone(env):
     assert _run(client, eng_id, lost["id"])["state"] == "failed"
 
 
+def _advisory_locks(db) -> int:
+    """Granted advisory locks in the database, whichever backend holds them. Asking for the lock
+    again would not show a leak: PostgreSQL grants it to the backend that already has it."""
+    with db.connect() as conn:
+        return conn.execute(
+            text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted")
+        ).scalar_one()
+
+
 def test_a_hold_whose_release_fails_does_not_go_back_to_the_pool(env, monkeypatch):
-    """If the unlock statement fails while the backend lives, the connection would return to the
-    pool still holding the run. It is discarded instead, which ends the backend and the hold."""
+    """If the unlock statement fails while the backend lives, the lock would outlive the hold.
+    The connection is discarded instead, which ends the backend and the lock with it."""
     from sqlalchemy.exc import OperationalError
 
     from khandaq import runs
@@ -544,12 +567,119 @@ def test_a_hold_whose_release_fails_does_not_go_back_to_the_pool(env, monkeypatc
         return real_text(statement)
 
     with Session(db) as session:
+        before = _advisory_locks(db)
         monkeypatch.setattr(runs, "text", failing_unlock)
-        with runs._holding(session, run["id"]):
-            pass
+        with runs._holding(session, run["id"]) as still_held:
+            monkeypatch.setattr(runs, "text", real_text)
+            assert still_held() and _advisory_locks(db) == before + 1
+            monkeypatch.setattr(runs, "text", failing_unlock)
         monkeypatch.setattr(runs, "text", real_text)
+    assert _advisory_locks(db) == before
     with Session(db) as probe:
         assert not runs._held_by_a_live_worker(probe, run["id"])
+
+
+def test_a_worker_that_lost_its_hold_starts_no_tool(env, monkeypatch):
+    """The hold is a lock on a connection of its own, and it goes when that backend goes. The
+    worker would not notice: recovery could end the run and the engagement's next paced run
+    could start while this one starts its containers. So the hold is checked right before the
+    tool, and without it the run fails instead (spec 032 §7)."""
+    from khandaq import runs, target_credentials
+
+    client, db, _ = env
+    eng_id, tid = _engagement(client, "hold lost")
+    run = _queue(client, eng_id, tid)
+    _running(db, run["id"])
+
+    def the_holds_backend_dies(session, the_run, target, settings):
+        with db.connect() as conn:
+            conn.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_locks "
+                    "WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid()"
+                )
+            )
+            conn.commit()
+        return None
+
+    monkeypatch.setattr(target_credentials, "load_for_run", the_holds_backend_dies)
+    runner = _NeverRun()
+    with Session(db) as session:
+        after = runs.execute_run(session, run["id"], runner=runner)
+        assert after.state == "failed" and "lost its hold" in after.reject_reason
+    assert runner.calls == 0
+    assert _actions(db, run["id"]).count("run.failed") == 1
+
+
+def test_a_hold_does_not_wait_for_the_callers_own_pool(env):
+    """A request that creates and executes a builtin run has a connection of the request pool
+    while the run is held. A hold from the same pool would be a second one: enough such requests
+    at once would each keep one and wait for another. With a pool of one, the run still runs."""
+    from sqlalchemy import create_engine
+
+    from khandaq import models as m
+    from khandaq import runs
+
+    client, db, _ = env
+    eng_id, tid = _engagement(client, "tight pool")
+    run = _queue(client, eng_id, tid)
+    _running(db, run["id"])
+    tight = create_engine(TEST_URL, pool_size=1, max_overflow=0, pool_timeout=2)
+    try:
+        with Session(tight) as session:
+            assert session.get(m.Run, run["id"]).state == "running"  # the one connection is out
+            after = runs.execute_run(session, run["id"], runner=FakeRunner())
+            assert after.state == "succeeded"
+    finally:
+        tight.dispose()
+
+
+def test_a_run_started_by_a_worker_that_recorded_no_daemon_is_not_called_clean(env, monkeypatch):
+    """`docker_daemon` says where a lost run's containers are. The claim marks a run as not yet
+    at Docker, and such a run is ended without asking any daemon. No mark at all is a run that a
+    worker from before the column claimed: its containers can be anywhere, so it stays
+    `running` and is audited, on whichever daemon recovery runs."""
+    from khandaq import runs
+
+    client, db, _ = env
+    eng_id, tid = _engagement(client, "marks")
+    unmarked, not_reached = _queue(client, eng_id, tid), _queue(client, eng_id, tid)
+    old = dt.datetime.now(dt.UTC) - dt.timedelta(hours=3)
+    for run, daemon in ((unmarked, None), (not_reached, "none")):
+        with db.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE runs SET state = 'running', started_at = :t, docker_daemon = :d "
+                    "WHERE id = :r"
+                ),
+                {"t": old, "d": daemon, "r": run["id"]},
+            )
+
+    def no_docker(*args, **kwargs):
+        raise AssertionError("no daemon is asked about these two runs")
+
+    monkeypatch.setattr(runs, "remove_run_leftovers", no_docker)
+    monkeypatch.setattr(runs, "daemon_id", no_docker)
+    with Session(db) as session:
+        runs.recover_stale_runs(session, older_than=dt.timedelta(hours=1))
+    assert _run(client, eng_id, unmarked["id"])["state"] == "running"
+    assert _actions(db, unmarked["id"]).count("run.cleanup_failed") == 1
+    assert _run(client, eng_id, not_reached["id"])["state"] == "failed"
+
+    # And the claim writes the mark.
+    fresh = _queue(client, eng_id, tid)
+    with db.begin() as conn:
+        conn.execute(
+            text("UPDATE runs SET state = 'failed' WHERE state = 'queued' AND id <> :r"),
+            {"r": fresh["id"]},
+        )
+    with Session(db) as session:
+        assert runs.claim_next_run(session) == fresh["id"]
+    with db.connect() as conn:
+        daemon = conn.execute(
+            text("SELECT docker_daemon FROM runs WHERE id = :r"), {"r": fresh["id"]}
+        ).scalar_one()
+    assert daemon == "none"
 
 
 def test_a_run_lost_on_another_docker_daemon_is_left_to_a_worker_there(env, monkeypatch):
@@ -628,7 +758,10 @@ def test_a_lost_run_whose_containers_cannot_be_removed_stays_running(env):
     long_ago = dt.datetime.now(dt.UTC) - dt.timedelta(hours=3)
     with db.begin() as conn:
         conn.execute(
-            text("UPDATE runs SET state = 'running', started_at = :t WHERE id = :r"),
+            text(
+                "UPDATE runs SET state = 'running', docker_daemon = 'none', "
+                "started_at = :t WHERE id = :r"
+            ),
             {"t": long_ago, "r": run["id"]},
         )
     asked: list[str] = []
@@ -840,7 +973,8 @@ def test_leftovers_of_a_container_run_are_looked_for_whatever_the_settings(monke
 
     asked: list[str] = []
     monkeypatch.setattr(runs, "remove_run_leftovers", lambda run_id: asked.append(run_id) or False)
-    assert runs.get_settings().forwarder_image == ""  # container runs are off in this test setup
+    # Container runs are off, whatever the environment of the test run says.
+    monkeypatch.setattr(runs.get_settings(), "forwarder_image", "")
     assert runs._leftovers_removed(Run(id="run_c", adapter="garak")) is False
     assert runs._leftovers_removed(Run(id="run_gone", adapter="no-longer-registered")) is False
     assert runs._leftovers_removed(Run(id="run_e", adapter="echo")) is True

@@ -29,10 +29,12 @@ import logging
 from collections.abc import Callable, Iterator
 
 import khandaq_core as kc
-from sqlalchemy import and_, exists, not_, select, text
+from sqlalchemy import Engine, and_, create_engine, exists, not_, select, text
+from sqlalchemy.engine import URL
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy.orm.attributes import flag_modified
+from sqlalchemy.pool import NullPool
 
 from . import artefacts, audit, egress_forwarder, target_credentials
 from .adapters import (
@@ -266,6 +268,8 @@ def _start(
     (spec 028): ``injected``, ``none``, or ``not_accepted`` when the adapter takes none."""
     run.state = "running"
     run.started_at = _now()
+    # Started by code that records the daemon: until it does, nothing of the run is on any.
+    run.docker_daemon = DAEMON_NOT_REACHED
     detail["credential"] = target_credentials.planned_use(session, target, manifest)
     pace = forwarder_pace(manifest, run.params)
     if pace is not None:
@@ -492,6 +496,10 @@ class StartedTooLate(Exception):
     """The run did not reach the start of its tool within ``START_BUDGET`` of its claim."""
 
 
+class HoldLost(Exception):
+    """The worker no longer holds the run it is about to start a tool for."""
+
+
 def _may_still_start(session: Session, run: Run) -> bool:
     """The fence in front of the tool (spec 032 §7). The steps before it (reloading the target,
     reading a credential) have no deadline of their own. If they took so long that recovery has
@@ -517,20 +525,52 @@ def _hold_key(run_id: str) -> dict[str, str]:
     return {"key": f"khandaq.run:{run_id}"}
 
 
+_hold_engines: dict[URL, Engine] = {}
+
+
+def _hold_engine(session: Session) -> Engine:
+    """An engine without a pool, for the holds only. A hold lives as long as its run. Taken
+    from the request pool, it would be a second connection for a caller that already has one:
+    enough builtin runs at once would each keep one and wait for another, and the API would stop
+    answering until the pool's timeout."""
+    url = session.get_bind().engine.url
+    engine = _hold_engines.get(url)
+    if engine is None:
+        engine = _hold_engines.setdefault(url, create_engine(url, poolclass=NullPool))
+    return engine
+
+
 @contextlib.contextmanager
-def _holding(session: Session, run_id: str) -> Iterator[None]:
+def _holding(session: Session, run_id: str) -> Iterator[Callable[[], bool]]:
     """Hold the run for as long as a worker is executing it (spec 032 §7).
 
     A session-level advisory lock on a connection of its own: it survives the commits of the
     execution and is released when this block ends, or by the database when the worker's process
     or connection is gone. Recovery tries the same lock and leaves a run alone while it is held,
     so no step of a live run, however long it blocks, can be mistaken for a lost worker.
+
+    Yields a check that the hold is still there: the lock goes with its backend, and the worker
+    would not otherwise notice.
     """
-    connection = session.get_bind().engine.connect()
+    connection = _hold_engine(session).connect()
+
+    def still_held() -> bool:
+        try:
+            held = connection.execute(
+                text(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' "
+                    "AND pid = pg_backend_pid() AND granted"
+                )
+            ).scalar_one()
+            connection.rollback()
+        except SQLAlchemyError:
+            return False
+        return bool(held)
+
     try:
         connection.execute(text(_RUN_HOLD.format(call="pg_advisory_lock")), _hold_key(run_id))
         connection.commit()  # the lock belongs to the connection, not to this transaction
-        yield
+        yield still_held
     finally:
         try:
             connection.execute(text(_RUN_HOLD.format(call="pg_advisory_unlock")), _hold_key(run_id))
@@ -573,11 +613,18 @@ def execute_run(session: Session, run_id: str, *, actor: User | None = None, run
     """Execute a ``running`` run and record the outcome; every failure ends in ``failed``, except
     a run whose containers could not be removed, which stays ``running`` (``_keep_running``).
     The run is held for the whole execution, so recovery leaves it alone (``_holding``)."""
-    with _holding(session, run_id):
-        return _execute(session, run_id, actor=actor, runner=runner)
+    with _holding(session, run_id) as still_held:
+        return _execute(session, run_id, actor=actor, runner=runner, still_held=still_held)
 
 
-def _execute(session: Session, run_id: str, *, actor: User | None, runner) -> Run:
+def _execute(
+    session: Session,
+    run_id: str,
+    *,
+    actor: User | None,
+    runner,
+    still_held: Callable[[], bool],
+) -> Run:
     # Read again now that the run is held: the session may have loaded the row before (the API
     # creates and executes a built-in run in one session), and recovery may have ended it since.
     run = session.get(Run, run_id, populate_existing=True)
@@ -612,6 +659,10 @@ def _execute(session: Session, run_id: str, *, actor: User | None, runner) -> Ru
             # Before the first container exists: recovery must know on which daemon to look.
             run.docker_daemon = daemon_id(active.cli)
             session.commit()
+        if not still_held():
+            # The hold's backend is gone, so recovery may take the run at any moment and let the
+            # engagement's next paced run start: no tool is started for it from here.
+            raise HoldLost("the worker lost its hold on the run before the tool started")
         if not _may_still_start(session, run):
             return run  # recovery ended it meanwhile: its record stands, nothing is started
         if inputs is not None:
@@ -627,6 +678,12 @@ def _execute(session: Session, run_id: str, *, actor: User | None, runner) -> Ru
     except LeftoversError as exc:
         return _keep_running(session, eng_id, run_id, str(exc), actor)
     except StartedTooLate as exc:
+        return _fail(session, eng_id, run_id, str(exc), actor)
+    except HoldLost as exc:
+        session.rollback()
+        current = session.get(Run, run_id, populate_existing=True)
+        if current is not None and current.state != "running":
+            return current  # recovery was there first: its record stands
         return _fail(session, eng_id, run_id, str(exc), actor)
     except Exception as exc:  # third-party tool execution: every failure is recorded, never lost
         # The runner redacts what the adapter returned; this covers any other text on the way out.
@@ -685,6 +742,8 @@ def _leftovers_removed(run: Run) -> bool:
     manifest = get_manifest(run.adapter)
     if manifest is not None and manifest.builtin:
         return True  # ran in-process, left nothing
+    if run.docker_daemon == DAEMON_NOT_REACHED:
+        return True  # it never got as far as Docker: nothing to ask a daemon about
     # Whatever this deployment is configured to start now: the run was started by a worker that
     # could, and removal needs only the names derived from the run id.
     return remove_run_leftovers(run.id)
@@ -693,6 +752,10 @@ def _leftovers_removed(run: Run) -> bool:
 # What migration 0014 writes for a run that was already `running`: its containers are on some
 # daemon, and nothing recorded which.
 DAEMON_UNRECORDED = "unrecorded"
+# What ``_start`` writes: the run is claimed and has not reached Docker. The daemon's id replaces
+# it before the first object is created. NULL is neither: a run claimed by a worker from before
+# the daemon was recorded, which may have containers anywhere.
+DAEMON_NOT_REACHED = "none"
 _DAEMON_UNKNOWN = "it is not known which Docker daemon holds the lost run's containers"
 
 
@@ -706,10 +769,13 @@ class _ThisDaemon:
         self._asked = False
 
     def __call__(self, run: Run) -> bool | None:
-        if run.docker_daemon is None:
-            return True  # it never got as far as Docker: there is nothing anywhere
-        if run.docker_daemon == DAEMON_UNRECORDED:
-            return None
+        manifest = get_manifest(run.adapter)
+        if manifest is not None and manifest.builtin:
+            return True  # ran in-process: there is nothing anywhere
+        if run.docker_daemon == DAEMON_NOT_REACHED:
+            return True  # it never got as far as Docker
+        if run.docker_daemon is None or run.docker_daemon == DAEMON_UNRECORDED:
+            return None  # started by code that recorded nothing: it can be on any daemon
         if not self._asked:
             self._asked = True
             try:

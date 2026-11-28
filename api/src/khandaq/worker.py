@@ -46,8 +46,10 @@ log = logging.getLogger("khandaq.worker")
 
 # Past the adapter timeout plus what the runner's own Docker calls may take around it
 # (``OVERHEAD_SECONDS``) and the budget a run has to reach its start (``START_BUDGET``, enforced
-# by a fence in ``execute_run``), a run can only still be "running" if its worker died: the
-# runner kills the container at the timeout. The margin is for recording the results.
+# by a fence in ``execute_run``), a run that is still "running" is looked at by recovery. That
+# is a threshold, not proof that its worker died: a live worker may hold it, or have left it
+# `running` on purpose because its containers could not be removed. Recovery still asks for the
+# worker's hold and for the Docker cleanup. The margin is for recording the results.
 STALE_MARGIN = dt.timedelta(minutes=10)
 HEARTBEAT_SECONDS = 30.0
 # Lost runs are looked for at start and then this often: a run kept `running` because its
