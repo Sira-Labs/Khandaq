@@ -142,10 +142,21 @@ def client_hello_alpn(record: bytes) -> list[bytes]:
         hello = body[4:]
         if length != len(hello):
             raise RefusedProtocol("the ClientHello spans more than one TLS record")
+        malformed = RefusedProtocol("the ClientHello's fields are malformed")
         at = 2 + 32  # legacy_version, random
+        # Each vector's length is checked against what is there before it is stepped over: a
+        # length that points past the message, or an empty list where TLS wants an entry, is a
+        # hello nobody can vouch for.
+        if len(hello) < at + 1 or hello[at] > 32:
+            raise malformed
         at += 1 + hello[at]  # session id
-        at += 2 + int.from_bytes(hello[at : at + 2], "big")  # cipher suites
-        at += 1 + hello[at]  # compression methods
+        suites = int.from_bytes(hello[at : at + 2], "big")
+        if len(hello) < at + 2 or suites < 2 or suites % 2 or len(hello) < at + 2 + suites:
+            raise malformed  # at least one two-byte cipher suite (RFC 8446)
+        at += 2 + suites
+        if len(hello) < at + 1 or hello[at] < 1 or len(hello) < at + 1 + hello[at]:
+            raise malformed  # at least one compression method
+        at += 1 + hello[at]
         if at == len(hello):
             return []  # no extensions at all
         end = at + 2 + int.from_bytes(hello[at : at + 2], "big")
@@ -153,10 +164,14 @@ def client_hello_alpn(record: bytes) -> list[bytes]:
         if end != len(hello):
             raise RefusedProtocol("the ClientHello's extensions are malformed")
         offered: list[bytes] = []
+        kinds: set[int] = set()
         while at < end:
             if end - at < 4:  # not even an extension's type and length
                 raise RefusedProtocol("the ClientHello's extensions are malformed")
             kind = int.from_bytes(hello[at : at + 2], "big")
+            if kind in kinds:  # RFC 8446: no extension type twice (two ALPN lists, say)
+                raise RefusedProtocol("the ClientHello repeats an extension")
+            kinds.add(kind)
             size = int.from_bytes(hello[at + 2 : at + 4], "big")
             data = hello[at + 4 : at + 4 + size]
             if len(data) != size:

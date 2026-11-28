@@ -29,9 +29,12 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-async def _pong_server() -> asyncio.Server:
+async def _pong_server(exactly: int | None = None) -> asyncio.Server:
+    """Echoes what it reads once. ``exactly``: wait for that many bytes; a plain ``read`` may
+    return fewer than were sent."""
+
     async def handle(reader, writer):
-        data = await reader.read(100)
+        data = await (reader.read(100) if exactly is None else reader.readexactly(exactly))
         writer.write(b"pong:" + data)
         await writer.drain()
         writer.close()
@@ -228,11 +231,14 @@ class _CountingPacer(fwd.Pacer):
         yield
 
 
-async def _http_server() -> asyncio.Server:
-    """Answers every request line with one response, keeping the connection open."""
+async def _http_server(arrivals: list[float] | None = None) -> asyncio.Server:
+    """Answers every request line with one response, keeping the connection open. ``arrivals``
+    collects when each request's first line was read."""
 
     async def handle(reader, writer):
         while await reader.readline():
+            if arrivals is not None:
+                arrivals.append(asyncio.get_running_loop().time())
             while (await reader.readline()) not in (b"\r\n", b""):
                 pass
             writer.write(b"HTTP/1.1 204 No Content\r\n\r\n")
@@ -330,6 +336,57 @@ def _with_extension(record: bytes, kind: int, data: bytes = b"") -> bytes:
     return record[:3] + len(body).to_bytes(2, "big") + body
 
 
+_ALPN_HTTP11 = (16).to_bytes(2, "big") + b"\x00\x0b\x00\x09\x08http/1.1"
+
+
+def _built_hello(
+    *,
+    session: bytes = b"",
+    suites: bytes = b"\x13\x01",
+    compression: bytes = b"\x00",
+    extensions: bytes | None = _ALPN_HTTP11,
+    claimed: dict[str, int] | None = None,
+) -> bytes:
+    """A ClientHello record put together by hand, so that single fields can be wrong.
+    ``claimed`` overrides the length a vector states (its content stays as given)."""
+    said = claimed or {}
+    body = b"\x03\x03" + bytes(32)
+    body += bytes([said.get("session", len(session))]) + session
+    body += said.get("suites", len(suites)).to_bytes(2, "big") + suites
+    body += bytes([said.get("compression", len(compression))]) + compression
+    if extensions is not None:
+        body += len(extensions).to_bytes(2, "big") + extensions
+    message = b"\x01" + len(body).to_bytes(3, "big") + body
+    return b"\x16\x03\x01" + len(message).to_bytes(2, "big") + message
+
+
+def test_a_client_hello_is_read_only_if_every_vector_holds():
+    """Each vector's length is checked before it is stepped over, and TLS wants at least one
+    cipher suite and one compression method (RFC 8446). An extension type appears once."""
+    other = (0xFFAA).to_bytes(2, "big") + b"\x00\x00"
+    another = (0xFFAB).to_bytes(2, "big") + b"\x00\x01\x00"
+    assert fwd.client_hello_alpn(_built_hello()) == [b"http/1.1"]
+    assert fwd.client_hello_alpn(_built_hello(session=bytes(32))) == [b"http/1.1"]
+    assert fwd.client_hello_alpn(_built_hello(extensions=None)) == []
+    # Distinct extensions it does not know are fine.
+    assert fwd.client_hello_alpn(_built_hello(extensions=other + _ALPN_HTTP11 + another)) == [
+        b"http/1.1"
+    ]
+    for broken in (
+        _built_hello(suites=b""),  # no cipher suite at all
+        _built_hello(suites=b"\x13"),  # half a suite
+        _built_hello(compression=b""),
+        _built_hello(session=bytes(33)),  # a session id is at most 32 bytes
+        _built_hello(claimed={"suites": 400}),  # points past the message
+        _built_hello(claimed={"compression": 200}),
+        _built_hello(claimed={"session": 250}),
+        _built_hello(extensions=_ALPN_HTTP11 + _ALPN_HTTP11),  # two ALPN lists
+        _built_hello(extensions=other + _ALPN_HTTP11 + other),
+    ):
+        with pytest.raises(fwd.RefusedProtocol):
+            fwd.client_hello_alpn(broken)
+
+
 def _with_trailing_bytes(record: bytes, tail: bytes) -> bytes:
     """``record`` with ``tail`` appended inside its extensions block, all lengths corrected: what
     is left after the last complete extension is not a whole extension header."""
@@ -416,16 +473,18 @@ def test_paced_relay_passes_an_http11_client_hello():
         return reply
 
     async def scenario() -> object:
-        return await _paced(await _pong_server(), _CountingPacer(), client)
+        return await _paced(await _pong_server(exactly=100), _CountingPacer(), client)
 
     assert asyncio.run(scenario()) == b"pong:" + hello[:100]
 
 
 def test_paced_forwarder_holds_the_rate_end_to_end():
-    """The real process, paced at 600/min: four requests take at least three 0.1 s intervals."""
+    """The real process, paced at 600/min: four requests on one connection, each a 0.1 s
+    interval after the one before it."""
+    arrivals: list[float] = []
 
     async def scenario(listen: int) -> float:
-        upstream = await _http_server()
+        upstream = await _http_server(arrivals)
         up_port = upstream.sockets[0].getsockname()[1]
         proc = await asyncio.create_subprocess_exec(
             sys.executable,
@@ -462,6 +521,11 @@ def test_paced_forwarder_holds_the_rate_end_to_end():
 
     # Three intervals between four requests, and one before the first (the run boundary).
     assert asyncio.run(scenario(_free_port())) >= 0.3
+    # And every single gap, not only their sum: a long start must not hide two requests close
+    # together. Measured where the target reads them, one loopback hop and a process behind the
+    # forwarder's write, hence the slack (spec 032, "Limits").
+    gaps = [later - earlier for earlier, later in zip(arrivals, arrivals[1:], strict=False)]
+    assert len(gaps) == 3 and min(gaps) >= 0.08, gaps
 
 
 class _GatedPacer(fwd.Pacer):
