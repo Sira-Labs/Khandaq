@@ -43,7 +43,10 @@ names, with the result in the same inbox as my other findings.
 - **Evidence**: `modelscan-report.json` (ModelScan's report, unchanged) and `scan-coverage.json`
   (what the wrapper handed the tool and what the tool says it scanned).
 - **Findings**: one per reported issue. `rule_id` `modelscan.unsafe-operator`, the location is
-  `<module>.<operator>`, the title names the operator and the file or archive member it is in,
+  `<module>.<operator>` (logical) in the file or archive member (physical, as ModelScan names
+  it: `model.zip:<member>`). A finding's identity is therefore the operator **in that member**:
+  the same operator in two members is two findings with their own fingerprints, the same
+  operator twice in one member is one. The title names the operator and the member,
   severity from the table, confidence `confirmed` (the operator is in the file; whether it is
   malicious is the assessor's judgement), evidence the report.
 - **Mapping table**: rule `modelscan` → ATLAS `AML.T0010` (AI supply chain compromise),
@@ -69,6 +72,8 @@ names, with the result in the same inbox as my other findings.
 4. **Coverage is on record.** For an archive ModelScan scans the members it has a scanner for
    (`.pkl`, `.npy`, …) and passes over the rest. `scan-coverage.json` lists the members scanned
    and counts and names the members not scanned, so a clean result can be read for what it is.
+   An archive in which two members have the same name is refused before the tool runs (exit 2):
+   ModelScan opens a member by name and would scan the last one for both.
 5. **Text from the file.** An operator or module name is text from the scanned file. In a finding
    it is limited to 100 characters of `[A-Za-z0-9_.-]`; anything else is shown as `?`. No message
    on standard error repeats text from the file.
@@ -98,6 +103,8 @@ names, with the result in the same inbox as my other findings.
       clean file as clean.
 - [x] Content it cannot name, and content ModelScan cannot scan, end in exit 2 without findings.
 - [x] `scan-coverage.json` names an archive's unscanned members.
+- [x] An archive with two members of one name is refused; the same operator in two members is
+      two findings.
 - [x] The manifest validates; the image's packages are pinned; CI runs the tests with the real
       tool and fails if any is skipped.
 - [x] `modelscan` is in the mapping table and not in the run registry.

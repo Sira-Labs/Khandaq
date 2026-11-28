@@ -58,7 +58,10 @@ def test_recorded_reports_become_schema_valid_findings(name, where):
     }
     assert finding["target_ref"] == DIGEST
     assert finding["locations"] == [
-        {"logicalLocations": [{"fullyQualifiedName": "builtins.getattr"}]}
+        {
+            "physicalLocation": {"artifactLocation": {"uri": where}},
+            "logicalLocations": [{"fullyQualifiedName": "builtins.getattr"}],
+        }
     ]
     assert finding["title"] == (
         f"ModelScan: loading this model would call builtins.getattr (in {where})"

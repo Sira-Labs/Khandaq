@@ -12,6 +12,8 @@ import importlib.util
 import io
 import json
 import tarfile
+import warnings
+import zipfile
 from pathlib import Path
 
 import jsonschema
@@ -196,6 +198,37 @@ def test_an_archive_records_what_was_not_scanned(tmp_path, monkeypatch):
         "not_scanned_count": 3,
         "not_scanned": ["archive/hidden", "archive/data/0", "a?b.bin"],
     }
+
+
+def test_the_same_operator_in_two_members_is_two_findings(tmp_path, monkeypatch):
+    """A finding is one operator in one file or archive member: the member is in its location,
+    which the fingerprint is taken over, so two members do not collapse into one finding."""
+    content = samples.archive(
+        {"a/data.pkl": samples.flagged_pickle(), "b/data.pkl": samples.flagged_pickle()}
+    )
+    code, out, _ = _main(tmp_path, monkeypatch, content)
+    assert code == 0
+    findings = [json.loads(line) for line in _files(out)["findings.jsonl"].splitlines()]
+    where = [f["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for f in findings]
+    assert sorted(where) == ["model.zip:a/data.pkl", "model.zip:b/data.pkl"]
+    assert {f["locations"][0]["logicalLocations"][0]["fullyQualifiedName"] for f in findings} == {
+        "builtins.getattr"
+    }
+
+
+def test_an_archive_with_two_members_of_one_name_is_refused(tmp_path, monkeypatch, capsys):
+    """ModelScan opens a member by its name, and a name opens the last member that has it. A
+    flagged pickle in front of a clean one of the same name would be reported as scanned and
+    clean. Such an archive is refused before the tool runs."""
+    data = io.BytesIO()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # zipfile warns about the duplicate name
+        with zipfile.ZipFile(data, "w") as out:
+            out.writestr("archive/data.pkl", samples.flagged_pickle())
+            out.writestr("archive/data.pkl", samples.clean_pickle())
+    code, out, _ = _main(tmp_path, monkeypatch, data.getvalue())
+    assert code == 2 and out == b""
+    assert "members of the same name" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

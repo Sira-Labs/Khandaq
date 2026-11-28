@@ -93,7 +93,15 @@ def _finding(issue: object, n: int, *, engagement_id: str, run_id: str, target_r
         "confidence": "confirmed",
         "source": {"tool": "modelscan", "version": VERSION, "native_severity": level},
         "target_ref": target_ref,
-        "locations": [{"logicalLocations": [{"fullyQualifiedName": qualified}]}],
+        # The file or archive member is part of the finding's identity (the fingerprint is taken
+        # over the locations): the same operator in two members is two findings, each of which
+        # can be fixed, accepted and tracked on its own.
+        "locations": [
+            {
+                "physicalLocation": {"artifactLocation": {"uri": shown_path(source, 500)}},
+                "logicalLocations": [{"fullyQualifiedName": qualified}],
+            }
+        ],
         "x-khandaq": {
             "phase": PHASE,
             "mappings": [{"framework": f, "id": i} for f, i in FRAMEWORKS],
@@ -270,6 +278,21 @@ def scan_name(path: Path) -> str:
     )
 
 
+def refuse_ambiguous_archive(model: Path) -> None:
+    """Refuse a zip archive in which two members have the same name. ModelScan opens members by
+    name, and a name opens the last member that has it: the earlier one would not be scanned,
+    and the report (and the coverage taken from it) would say it was."""
+    try:
+        with zipfile.ZipFile(model) as archive:
+            names = [info.filename for info in archive.infolist()]
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise RequestError(f"the archive cannot be read: {type(exc).__name__}") from exc
+    if len(set(names)) != len(names):
+        raise RequestError(
+            "the archive has members of the same name; ModelScan would scan only one of them"
+        )
+
+
 def run_modelscan(model: Path, workdir: Path, report: Path) -> None:
     """Call the pinned tool's command on ``model`` and leave its JSON report at ``report``.
 
@@ -324,6 +347,8 @@ def scan(request: dict, handed_over: Path, scratch: Path, evidence: Path) -> Non
     model = scratch / "scan" / name
     model.parent.mkdir(parents=True, exist_ok=True)
     handed_over.replace(model)
+    if name.endswith(".zip"):
+        refuse_ambiguous_archive(model)
     evidence.mkdir(parents=True, exist_ok=True)
     report = evidence / REPORT_NAME
     report.unlink(missing_ok=True)
