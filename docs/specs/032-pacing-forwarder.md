@@ -42,7 +42,8 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
   a run's containers could not be removed and the run stays `running`.
 - **Runner**: `DockerRunner` starts the forwarder with `--pace-per-minute <rate>` when the manifest
   is `forwarder_paced` and the run's params declare `rate_per_minute`.
-- No new setting, no migration.
+- No new setting. One migration, `0014_run_docker_daemon` (§7 says what it marks and how to
+  upgrade).
 
 ## Behaviour
 
@@ -125,20 +126,35 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
      once, and so does every worker for a run that was already `running` when migration 0014
      ran (the migration marks it `unrecorded`). Such a run is released by hand: on the worker's
      Docker host, `docker rm --force khq-run-<run id> khq-fwd-<run id>` and
-     `docker network rm khq-net-<run id>`, then `UPDATE runs SET docker_daemon = NULL WHERE
+     `docker network rm khq-net-<run id>`, then `UPDATE runs SET docker_daemon = 'none' WHERE
      id = '<run id>'`; the next recovery ends it. Upgrading with no run in progress avoids this.
-     Workers are upgraded together with the API: a worker from before this change records no
-     daemon.
+     The column has three kinds of value. The claim writes `none`: the run has not reached
+     Docker, and recovery ends it without asking a daemon. The runner replaces it with the
+     daemon's id. No value at all (NULL) is a run claimed by a worker from before this change,
+     which records nothing: its containers can be anywhere, so it is treated like `unrecorded`
+     and released the same way. Workers are upgraded together with the API so that this does
+     not happen.
+   - A setup command that did not return in time (starting the forwarder is cut off at 120 s)
+     leaves the run unsettled: the CLI was stopped, but the daemon may still create the
+     container, and a removal right after that finds nothing. Such a run is reported as having
+     leftovers, stays `running`, and recovery removes what is there once it is stale. A setup
+     command that returned an error created nothing and is an ordinary failure.
    - An object counts as gone only when the Docker daemon says that this very container or
      network does not exist. Any other failure (a missing Docker context, a daemon that cannot
      be reached) leaves the run `running`.
    - A worker **holds** the run while it executes it: a session-level advisory lock on a
      connection of its own, released when the execution ends and by the database when the
-     worker's process or connection is gone. Recovery tries the same lock and leaves a run alone
+     worker's process or connection is gone. That connection comes from an engine without a
+     pool, not from the caller's: a request that executes a builtin run already has one
+     connection of the request pool, and taking a second from it could exhaust the pool with
+     every request waiting for another. A hold whose release fails is closed, which ends the
+     lock with its backend. Recovery tries the same lock and leaves a run alone
      while it is held, so no step of a live run, however long it blocks, is mistaken for a lost
      worker. The age cutoff below still applies on top: recovery looks only at old runs.
    - A fence stands in front of the tool. The steps before it (reloading the target, reading a
      credential) have no deadline of their own, so right before the runner starts the worker
+     first asks the database whether its hold is still there (the lock goes with its connection,
+     and the worker would not notice): without it the run fails and no tool starts. Then it
      reads the run again: if it is no longer `running` (recovery ended it), nothing is started
      and its record stands; if more than five minutes have passed since the claim
      (`START_BUDGET`), the run fails there instead of starting.
@@ -226,7 +242,8 @@ Unit (`api/tests/test_egress_forwarder.py`): `test_pacer_spaces_turns`, `test_pa
 `test_the_first_turn_waits_for_the_first_slot`,
 `test_pace_argument_must_be_positive`, `test_paced_relay_counts_one_turn_per_request`,
 `test_unpaced_relay_is_unchanged`, `test_client_hello_alpn`,
-`test_client_hello_that_cannot_be_judged_is_refused`, `test_paced_relay_refuses_h2_client_hello`,
+`test_client_hello_that_cannot_be_judged_is_refused`,
+`test_a_client_hello_is_read_only_if_every_vector_holds`, `test_paced_relay_refuses_h2_client_hello`,
 `test_paced_relay_refuses_h2_preface`, `test_paced_relay_passes_an_http11_client_hello`,
 `test_paced_forwarder_holds_the_rate_end_to_end` (the real process, from its source alone),
 `test_the_target_sees_nothing_of_a_connection_before_its_slot`,
@@ -252,10 +269,14 @@ Integration (`api/tests/test_worker.py`):
 `test_recovery_leaves_a_run_alone_while_a_worker_is_executing_it`,
 `test_recovery_keeps_no_lock_on_a_run_it_leaves_alone`,
 `test_a_hold_whose_release_fails_does_not_go_back_to_the_pool`,
+`test_a_worker_that_lost_its_hold_starts_no_tool`,
+`test_a_hold_does_not_wait_for_the_callers_own_pool`,
+`test_a_run_started_by_a_worker_that_recorded_no_daemon_is_not_called_clean`,
 `test_a_run_that_recovery_ended_before_the_worker_held_it_keeps_that_ending`,
 `test_a_run_lost_on_another_docker_daemon_is_left_to_a_worker_there`,
 `test_what_changed_while_the_claim_waited_for_the_lock_is_decided_again`
-(`test_adapter_registry.py`), `test_the_daemon_is_identified_by_its_own_id` and
+(`test_adapter_registry.py`), `test_the_daemon_is_identified_by_its_own_id`,
+`test_a_setup_command_that_did_not_return_leaves_the_run_unsettled` and
 `test_lookups_that_never_return_are_bounded` (`test_docker_runner.py`),
 `test_0014_adds_the_docker_daemon_column_an_upgraded_install_lacks` (`test_migrations.py`),
 `test_a_run_that_recovery_ended_while_it_was_prepared_is_not_started`,
