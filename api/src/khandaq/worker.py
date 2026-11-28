@@ -2,7 +2,8 @@
 
 The API commits container runs as ``queued`` and sends ``NOTIFY khandaq_runs``. The worker:
 
-1. at start, fails runs left ``running`` past the adapter timeout (a previous worker was lost);
+1. at start and between runs, looks at runs left ``running`` longer than a live run can take
+   and ends those that no worker holds and whose containers are gone (spec 032 §7);
 1a. on every iteration, queues runs for due campaigns (spec 016, ADR-0017) and delivers due
     alerts on worsened campaign diffs (spec 017);
 2. claims the oldest queued run (``FOR UPDATE SKIP LOCKED``), re-checks its scope, marks it
@@ -111,9 +112,10 @@ def drain(engine: Engine, runner=None) -> int:
 
 
 def stale_after(settings: Settings) -> dt.timedelta:
-    """How long a run may be ``running`` before recovery treats its worker as lost. It covers
-    every bounded step of a live run, so recovery never removes the containers of a run that a
-    worker is still executing (spec 032)."""
+    """How long a run may be ``running`` before recovery looks at it. The age proves nothing by
+    itself (a worker also leaves a run ``running`` when its containers could not be removed):
+    recovery still checks the hold and the Docker cleanup. It covers every bounded step of a
+    live run, so a run that a worker is still executing is not even looked at (spec 032)."""
     longest_run = settings.adapter_timeout_seconds + OVERHEAD_SECONDS
     return START_BUDGET + dt.timedelta(seconds=longest_run) + STALE_MARGIN
 

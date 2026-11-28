@@ -27,8 +27,10 @@ def upgrade() -> None:
     if "docker_daemon" not in columns:
         op.add_column("runs", sa.Column("docker_daemon", sa.Text(), nullable=True))
         # A run that is running right now has its containers on some daemon, and nothing says
-        # which. NULL means "never reached Docker" from here on, so these get a marker instead:
-        # recovery leaves them `running` rather than call them clean (spec 032 §7).
+        # which. They get a marker, and recovery leaves them `running` rather than call them
+        # clean. From here on the claim writes 'none' ("not yet at Docker") and the runner the
+        # daemon's id; a running run with NULL was claimed by a worker from before this column
+        # and is treated like 'unrecorded' (spec 032 §7).
         op.execute("UPDATE runs SET docker_daemon = 'unrecorded' WHERE state = 'running'")
 
 
