@@ -99,8 +99,10 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
    cap. So while an engagement has a cap, the worker starts a `forwarder_paced` run only when no
    other `forwarder_paced` run of that engagement is `running`; the later one stays `queued`
    (it is not rejected) and is taken once the first has ended. The check is made under the
-   engagement lock, so two workers cannot both start one. Other engagements, runs without a cap
-   and built-in adapters are not held back.
+   engagement lock, so two workers cannot both start one; a paced claim takes that lock whether
+   or not it read a cap, because the scope update takes none and a cap may be committed while a
+   claim is in flight. Other engagements, runs without a cap and built-in adapters are not held
+   back.
 7. **A run is not over while its containers are there.** Each forwarder holds only its own run's
    rate, so a forwarder left behind could relay beside the next paced run.
    - After every container run the runner removes the adapter, the forwarder and the network, one
@@ -124,16 +126,26 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
      it. When it is not known where the containers are, recovery does nothing: a worker that
      cannot ask its daemon for its id leaves the run `running` and audits `run.cleanup_failed`
      once, and so does every worker for a run that was already `running` when migration 0014
-     ran (the migration marks it `unrecorded`). Such a run is released by hand: on the worker's
-     Docker host, `docker rm --force khq-run-<run id> khq-fwd-<run id>` and
-     `docker network rm khq-net-<run id>`, then `UPDATE runs SET docker_daemon = 'none' WHERE
-     id = '<run id>'`; the next recovery ends it. Upgrading with no run in progress avoids this.
+     ran (the migration marks it `unrecorded`). Such a run is released by hand, in this order.
+     First establish which Docker host ran it (the worker that claimed it; with several hosts,
+     look on each). There, `docker rm --force khq-run-<run id> khq-fwd-<run id>` and
+     `docker network rm khq-net-<run id>`, and confirm that each of the three is removed or was
+     not there (`docker ps -a --filter label=khandaq.run=<run id>` and `docker network ls
+     --filter label=khandaq.run=<run id>` list nothing). Only then `UPDATE runs SET
+     docker_daemon = 'none' WHERE id = '<run id>'`; the next recovery ends it. The mark tells
+     recovery that nothing of the run exists, and recovery then looks nowhere: if the host
+     cannot be established or a removal cannot be confirmed, the mark stays as it is and the run
+     stays `running`. Upgrading with no run in progress avoids this.
      The column has three kinds of value. The claim writes `none`: the run has not reached
      Docker, and recovery ends it without asking a daemon. The runner replaces it with the
      daemon's id. No value at all (NULL) is a run claimed by a worker from before this change,
      which records nothing: its containers can be anywhere, so it is treated like `unrecorded`
      and released the same way. Workers are upgraded together with the API so that this does
      not happen.
+   - A worker records an ending, or `run.cleanup_failed`, only for a run that is still
+     `running`, decided under the run's row lock (which recovery takes too): if its hold was
+     lost and recovery ended the run first, that ending and its one audit entry stand, and a
+     run with leftovers gets one `run.cleanup_failed` entry whoever writes it.
    - A setup command that did not return in time (starting the forwarder is cut off at 120 s)
      leaves the run unsettled: the CLI was stopped, but the daemon may still create the
      container, and a removal right after that finds nothing. Such a run is reported as having
@@ -271,6 +283,9 @@ Integration (`api/tests/test_worker.py`):
 `test_recovery_keeps_no_lock_on_a_run_it_leaves_alone`,
 `test_a_hold_whose_release_fails_does_not_go_back_to_the_pool`,
 `test_a_worker_that_lost_its_hold_starts_no_tool`,
+`test_an_ending_that_recovery_wrote_is_not_written_over`,
+`test_leftovers_are_audited_once_by_worker_and_recovery_together`,
+`test_a_cap_committed_during_a_claim_holds_the_second_run_back` (`test_adapter_registry.py`),
 `test_a_hold_does_not_wait_for_the_callers_own_pool`,
 `test_a_run_started_by_a_worker_that_recorded_no_daemon_is_not_called_clean`,
 `test_a_run_that_recovery_ended_before_the_worker_held_it_keeps_that_ending`,

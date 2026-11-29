@@ -390,6 +390,12 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       an engine without a pool and is checked right before the tool starts; a setup command cut
       off at its time limit counts as leftovers even when the removal finds nothing; a
       ClientHello with an empty or overlong vector or a repeated extension is refused.
+      Second review that night: a paced claim takes the engagement lock whether or not it read
+      a cap (the scope update takes none); a worker's failure and `run.cleanup_failed` are
+      written only for a run still `running`, under its row lock, so recovery's ending is never
+      written over; a cut-off setup stays "unsettled" even if deleting the env file fails too.
+      Not done, with the reason on the PR: the leftovers rule for offline (`art`) containers,
+      which have no network and no forwarder (spec 035's code, not this spec's).
       **Owner:** review and merge the spec 032 PR. It changes how the rules of engagement's rate
       cap is enforced (a refusal becomes a paced run), so under ADR-0018 a nightly run does not
       merge it. It blocks garak on capped engagements; default: stays refused until merged.
