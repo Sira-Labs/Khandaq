@@ -70,6 +70,14 @@ def test_art_is_a_registered_offline_adapter():
     assert [m.name for m in all_manifests() if m.offline] == ["art"]
 
 
+def test_modelscan_is_not_runnable_yet():
+    """Spec 036 ships the ModelScan adapter (wrapper, pinned image, recorded fixtures). An
+    offline run with one input, which it needs, is spec 037: until then it is in no registry and
+    no run can be queued for it."""
+    assert get_manifest("modelscan") is None
+    assert "modelscan" not in [m.name for m in all_manifests()]
+
+
 @pytest.mark.parametrize(
     ("adapter", "roe", "refused"),
     [

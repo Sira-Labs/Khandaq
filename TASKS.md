@@ -425,6 +425,36 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       form for the upload and the `art` parameters; other estimators; after PR #86 merges, the
       forwarder must stay off for offline runs.
 
+### Sprint 9 — supply chain (phase 08)
+
+- [x] S9-1 — spec 036 ModelScan adapter (nightly run of 2026-11-28, UTC): `adapters/modelscan/`
+      wraps ModelScan 0.8.8 (Protect AI, Apache-2.0), which reads a model file without loading
+      it and reports the operators that would run. The wrapper takes one stored model on
+      standard input (the spec-035 hand-over), calls the pinned command in a container without
+      network, and translates its report: one finding per reported operator, severity from the
+      tool, mapped to ATLAS AML.T0010/T0011, OWASP LLM 2025 LLM03 and NIST MEASURE-2.7 (new
+      `modelscan` entry in the core table). Decisions, all from running the real tool first:
+      ModelScan picks its scanner by file name and skips an unknown name without an error, so
+      the wrapper names the content from its first bytes (zip, NumPy array, pickle of protocol
+      2+) and refuses everything else, instead of taking a format parameter that could be wrong
+      and come out "clean". A report with an error, with nothing scanned, of another version or
+      with contradicting counts fails the run: a scan that did not happen is not a clean scan.
+      numpy is pinned to 1.26.4: with numpy 2, ModelScan 0.8.8 scans no `.npy` at all (it calls
+      a private function numpy 2 removed). In an archive ModelScan passes over members it has
+      no scanner for, so `scan-coverage.json` names them; a flagged pickle under such a name
+      beside a scanned clean one is not found, which is the tool's limit and is stated in the
+      spec. Operator names are text from the file and are shown bounded. The scan starts from an
+      empty directory because ModelScan reads a settings file from where it starts. Not
+      registered, as 033 was not: an offline run with one input changes how `runs.py` applies
+      the scope lock to stored content and gets its own spec and review (037). The samples are
+      synthetic and inert (`builtins.getattr` on a string); nothing is ever unpickled. CI runs
+      each tool-backed adapter in an environment of its own (ART needs numpy 2, ModelScan
+      cannot use it) and fails on a skipped test. Not done: the image was not built (no Docker
+      in the nightly sandbox); the pinned requirements were installed with pip and the tests
+      run against them. Follow-ups: spec 037 (register, one-input offline runs); Keras and
+      TensorFlow formats; ModelAudit and the consensus; AI-BOM.
+- [ ] S9-2 — spec 037 ModelScan runs on stored content (to write): offline runs with one input.
+
 ### Dependency maintenance (nightly runs, ADR-0018)
 
 - 2026-11-14: merged Dependabot #67 (serde_json 1.0.154), #73 (python-minor group: fastapi 0.162,

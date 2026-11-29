@@ -68,15 +68,28 @@ jobs:
       - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: pip install pyyaml jsonschema pytest
-      # What the ART image holds (spec 035): without it the tests that run the real tool on a
-      # synthetic model would be skipped.
-      - run: pip install -r adapters/art/requirements.txt
       - run: python adapters/_tooling/validate_manifests.py
       # Adapter contract tests: each adapter's parser must still emit schema-valid findings.
       - run: pytest --import-mode=importlib adapters/*/tests -q
-      # The same tests again, as errors if any was skipped: a missing dependency must not
-      # turn the ART run tests into a silent pass.
-      - run: pytest --import-mode=importlib adapters/art/tests -q -rs | tee /tmp/art.txt && ! grep -q skipped /tmp/art.txt
+      # The adapters that run their real tool in the tests (specs 035, 036), each with exactly
+      # what its image holds: their pins differ (ART wants numpy 2, ModelScan 0.8.8 cannot use
+      # it), so each gets an environment of its own. A skipped test fails the job: a missing
+      # dependency must not turn "ran the real tool" into a silent pass.
+      - name: adapters with their pinned tool
+        shell: bash
+        run: |
+          set -euo pipefail   # a failing pytest must not hide behind tee
+          for adapter in art modelscan; do
+            python -m venv "/tmp/venv-$adapter"
+            "/tmp/venv-$adapter/bin/pip" install -q pyyaml jsonschema pytest \
+              -r "adapters/$adapter/requirements.txt"
+            "/tmp/venv-$adapter/bin/pytest" --import-mode=importlib "adapters/$adapter/tests" \
+              -q -rs | tee "/tmp/$adapter.txt"
+            if grep -q skipped "/tmp/$adapter.txt"; then
+              echo "::error::$adapter: a test was skipped, so the real tool did not run"
+              exit 1
+            fi
+          done
 
   api:
     name: python api${{ matrix.python != '3.15' && format(' ({0})', matrix.python) || '' }}
