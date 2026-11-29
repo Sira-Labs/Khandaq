@@ -566,9 +566,22 @@ def test_lookups_that_never_return_are_bounded():
     finally:
         release.set()
     lookups_ended()
+    # Every place is free again, not just one: a second full group gets in, and one more does not.
+    release, before = threading.Event(), len(asked)
+    try:
+        for _ in range(docker.RESOLVER_SLOTS):
+            with pytest.raises(RunnerError, match="took longer than"):
+                runner.run(_request())
+        assert len(asked) - before == docker.RESOLVER_SLOTS
+        with pytest.raises(RunnerError, match="have not returned"):
+            runner.run(_request())
+        assert len(asked) - before == docker.RESOLVER_SLOTS
+    finally:
+        release.set()
+    lookups_ended()
     runner.resolver = lambda host, port: ["203.0.113.7"]
     runner.resolve_seconds = 5
-    runner.run(_request())  # every place is free again
+    runner.run(_request())
     assert cli.calls != []
 
 
@@ -705,6 +718,21 @@ def test_a_setup_command_that_did_not_return_leaves_the_run_unsettled():
     with pytest.raises(LeftoversError, match="did not return in time"):
         _runner(cli).run(_request())
     assert ["rm", "--force", "khq-fwd-run_abc"] in cli.calls  # the removal was still tried
+
+    # An error on the way out (the env file cannot be deleted) does not turn it back into an
+    # ordinary failure: the setup is still unsettled, and the removal is still tried.
+    from khandaq.adapters import docker
+
+    def unlink_fails(path):
+        os.remove(path)
+        raise OSError("read-only file system")
+
+    cli = CutOff(CliResult(0, GOOD_OUTPUT, b""))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(docker.os, "unlink", unlink_fails)
+        with pytest.raises(LeftoversError, match="did not return in time"):
+            _runner(cli).run(_request())
+    assert ["rm", "--force", "khq-fwd-run_abc"] in cli.calls
 
     class Refused(CutOff):
         def __call__(self, args, *, timeout=None, stdout_limit=None):

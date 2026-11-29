@@ -585,6 +585,7 @@ class DockerRunner:
             line += f"{CREDENTIAL_ENV}={credential}\n"
         fd, env_file = tempfile.mkstemp(prefix="khq-env-", text=True)  # created 0600
         removed = True
+        unsettled = False
         try:
             try:
                 with os.fdopen(fd, "w") as f:
@@ -614,6 +615,9 @@ class DockerRunner:
                     timeout=self.settings.adapter_timeout_seconds,
                     stdout_limit=self.settings.adapter_output_limit_mb * 1024 * 1024,
                 )
+            except SetupUnsettled:
+                unsettled = True  # remembered here: an error in the cleanup below would hide it
+                raise
             finally:
                 try:
                     os.unlink(env_file)
@@ -621,12 +625,15 @@ class DockerRunner:
                     # Even if the env file could not be deleted: whether the run's containers
                     # are gone decides what may be recorded about the run.
                     removed = _remove(self.cli, run_id, credential)
-        except SetupUnsettled:
-            # A setup command was cut off at its time limit. The daemon may complete it after
-            # the removal above found nothing to remove, so "absent" proves nothing yet: the run
-            # stays `running`, and recovery removes what is there once the daemon has settled.
-            raise LeftoversError(_UNSETTLED) from None
-        except Exception:
+        except Exception as exc:
+            if unsettled:
+                # A setup command was cut off at its time limit. The daemon may complete it
+                # after the removal above found nothing to remove, so "absent" proves nothing
+                # yet: the run stays `running`, and recovery removes what is there once the
+                # daemon has settled. Whatever else went wrong on the way out does not change it.
+                if not isinstance(exc, SetupUnsettled):
+                    log.error("run %s: cleaning up after a cut-off setup failed too", run_id)
+                raise LeftoversError(_UNSETTLED) from None
             if not removed:
                 # `from None`: the run's own error may hold the credential, and what matters now
                 # is that something of the run is still there.
