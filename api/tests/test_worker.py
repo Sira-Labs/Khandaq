@@ -540,13 +540,24 @@ def test_recovery_keeps_no_lock_on_a_run_it_leaves_alone(env):
     assert _run(client, eng_id, lost["id"])["state"] == "failed"
 
 
-def _advisory_locks(db) -> int:
-    """Granted advisory locks in the database, whichever backend holds them. Asking for the lock
-    again would not show a leak: PostgreSQL grants it to the backend that already has it."""
+def _hold_pids(db, run_id: str) -> list[int]:
+    """The backends that hold this run's advisory lock in this database, seen from another
+    backend. Asking for the lock again would not show a leak (PostgreSQL grants it to the backend
+    that already has it), and counting every advisory lock would count other tests' and other
+    databases' locks too."""
     with db.connect() as conn:
-        return conn.execute(
-            text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted")
-        ).scalar_one()
+        return list(
+            conn.execute(
+                text(
+                    "SELECT l.pid FROM pg_locks l JOIN pg_database d ON d.oid = l.database "
+                    "WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1 "
+                    "AND d.datname = current_database() "
+                    "AND ((l.classid::bigint << 32) | l.objid::bigint) "
+                    "= hashtextextended(:key, 0)"
+                ),
+                {"key": f"khandaq.run:{run_id}"},
+            ).scalars()
+        )
 
 
 def test_a_hold_whose_release_fails_does_not_go_back_to_the_pool(env, monkeypatch):
@@ -567,14 +578,14 @@ def test_a_hold_whose_release_fails_does_not_go_back_to_the_pool(env, monkeypatc
         return real_text(statement)
 
     with Session(db) as session:
-        before = _advisory_locks(db)
+        assert _hold_pids(db, run["id"]) == []
         monkeypatch.setattr(runs, "text", failing_unlock)
         with runs._holding(session, run["id"]) as still_held:
             monkeypatch.setattr(runs, "text", real_text)
-            assert still_held() and _advisory_locks(db) == before + 1
+            assert still_held() and len(_hold_pids(db, run["id"])) == 1
             monkeypatch.setattr(runs, "text", failing_unlock)
         monkeypatch.setattr(runs, "text", real_text)
-    assert _advisory_locks(db) == before
+    assert _hold_pids(db, run["id"]) == []
     with Session(db) as probe:
         assert not runs._held_by_a_live_worker(probe, run["id"])
 
@@ -592,14 +603,15 @@ def test_a_worker_that_lost_its_hold_starts_no_tool(env, monkeypatch):
     _running(db, run["id"])
 
     def the_holds_backend_dies(session, the_run, target, settings):
+        # Only the one backend that holds this run in this database, and not before it is gone:
+        # with a time limit the call returns once the backend has ended.
+        [pid] = _hold_pids(db, run["id"])
         with db.connect() as conn:
-            conn.execute(
-                text(
-                    "SELECT pg_terminate_backend(pid) FROM pg_locks "
-                    "WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid()"
-                )
-            )
+            gone = conn.execute(
+                text("SELECT pg_terminate_backend(:pid, 5000)"), {"pid": pid}
+            ).scalar_one()
             conn.commit()
+        assert gone and _hold_pids(db, run["id"]) == []
         return None
 
     monkeypatch.setattr(target_credentials, "load_for_run", the_holds_backend_dies)
@@ -609,6 +621,57 @@ def test_a_worker_that_lost_its_hold_starts_no_tool(env, monkeypatch):
         assert after.state == "failed" and "lost its hold" in after.reject_reason
     assert runner.calls == 0
     assert _actions(db, run["id"]).count("run.failed") == 1
+
+
+def test_an_ending_that_recovery_wrote_is_not_written_over(env, monkeypatch):
+    """With its hold lost, a worker can come to record a failure for a run that recovery has
+    ended meanwhile. The failure is recorded only for a run that is still `running`, decided
+    under the row lock: the first ending and its one audit entry stand."""
+    from khandaq import runs, target_credentials
+    from khandaq.target_credentials import CredentialError
+
+    client, db, _ = env
+    eng_id, tid = _engagement(client, "ended twice")
+    run = _queue(client, eng_id, tid)
+    _running(db, run["id"])
+
+    def recovery_ends_it_then_the_credential_fails(session, the_run, target, settings):
+        with db.begin() as conn:  # what recovery records once the hold is gone
+            conn.execute(
+                text(
+                    "UPDATE runs SET state = 'failed', reject_reason = 'the worker lost the run' "
+                    "WHERE id = :r"
+                ),
+                {"r": run["id"]},
+            )
+        raise CredentialError(409, "the credential cannot be read")
+
+    monkeypatch.setattr(
+        target_credentials, "load_for_run", recovery_ends_it_then_the_credential_fails
+    )
+    with Session(db) as session:
+        after = runs.execute_run(session, run["id"], runner=_NeverRun())
+        assert after.state == "failed" and after.reject_reason == "the worker lost the run"
+    assert "run.failed" not in _actions(db, run["id"])  # the worker added none of its own
+
+
+def test_leftovers_are_audited_once_by_worker_and_recovery_together(env):
+    """A run whose containers could not be removed is audited as `run.cleanup_failed` once,
+    whoever comes first: the worker that ran it, or recovery when the worker's hold was lost."""
+    from khandaq import runs
+
+    client, db, _ = env
+    eng_id, tid = _engagement(client, "one entry")
+    run = _queue(client, eng_id, tid)
+    _running(db, run["id"])
+    with Session(db) as session:
+        row = session.get(runs.Run, run["id"])
+        runs._audit_cleanup_failed_once(session, row, "recovery could not remove them")
+        session.commit()
+        kept = runs._keep_running(session, eng_id, run["id"], "containers are left", None)
+        assert kept.state == "running"
+        runs._keep_running(session, eng_id, run["id"], "containers are left", None)
+    assert _actions(db, run["id"]).count("run.cleanup_failed") == 1
 
 
 def test_a_hold_does_not_wait_for_the_callers_own_pool(env):

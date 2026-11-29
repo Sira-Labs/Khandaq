@@ -439,10 +439,12 @@ def _claim_one(session: Session, paced: list[str], held_back: list[str]) -> str 
         _reject(session, run, reason or "the target or the adapter is gone", None, at="claim")
         session.commit()
         return None
-    scope_row = session.get(Scope, engagement.id)
-    if manifest.forwarder_paced and scope_row is not None and _capped(scope_row.roe):
+    if manifest.forwarder_paced:
         # The query above skips a run that has to wait, but two workers can each pick one of two
-        # queued runs at the same moment. Under the engagement lock only the first starts.
+        # queued runs at the same moment. Under the engagement lock only the first starts. The
+        # lock is taken whether or not a cap was read above: a cap may be committed between that
+        # read and the start, and of two claims that both read "no cap" the second one must see
+        # it and the first one's run.
         lock_engagement(session, engagement.id)
         run_id = run.id
         # The lock may have been waited for. What was decided before the wait is decided again
@@ -453,7 +455,11 @@ def _claim_one(session: Session, paced: list[str], held_back: list[str]) -> str 
             _reject(session, run, reason, None, at="claim")
             session.commit()
             return None
-        if session.scalar(select(_other_paced_run_is_running(run.engagement_id, run_id, paced))):
+        scope_row = session.get(Scope, engagement.id)
+        capped = scope_row is not None and _capped(scope_row.roe)
+        if capped and session.scalar(
+            select(_other_paced_run_is_running(run.engagement_id, run_id, paced))
+        ):
             session.rollback()  # stays queued; taken once the running one has ended
             held_back.append(run_id)
             return _HELD_BACK
@@ -680,10 +686,6 @@ def _execute(
     except StartedTooLate as exc:
         return _fail(session, eng_id, run_id, str(exc), actor)
     except HoldLost as exc:
-        session.rollback()
-        current = session.get(Run, run_id, populate_existing=True)
-        if current is not None and current.state != "running":
-            return current  # recovery was there first: its record stands
         return _fail(session, eng_id, run_id, str(exc), actor)
     except Exception as exc:  # third-party tool execution: every failure is recorded, never lost
         # The runner redacts what the adapter returned; this covers any other text on the way out.
@@ -716,7 +718,9 @@ def _execute(
 _LEFTOVERS_AT_RECOVERY = "the lost run's containers or network could not be removed"
 
 
-def _audit_cleanup_failed_once(session: Session, run: Run, error: str) -> None:
+def _audit_cleanup_failed_once(
+    session: Session, run: Run, error: str, actor: User | None = None
+) -> None:
     """Audit ``run.cleanup_failed`` for this run unless it already is: recovery comes back every
     few minutes, and the trail should say that the run is stuck, not how often it was looked at."""
     already = session.scalar(
@@ -732,6 +736,7 @@ def _audit_cleanup_failed_once(session: Session, run: Run, error: str) -> None:
         audit.record(
             session,
             action="run.cleanup_failed",
+            actor=actor,
             engagement_id=run.engagement_id,
             detail={"run_id": run.id, "error": error},
         )
@@ -874,11 +879,21 @@ def _brief(error: str) -> str:
 
 
 def _fail(session: Session, engagement_id: str, run_id: str, error: str, actor: User | None) -> Run:
-    """Record a failed run in a fresh transaction (the current one may be unusable)."""
+    """Record a failed run in a fresh transaction (the current one may be unusable).
+
+    Only a run that is still ``running``, decided under its row lock: when the worker's hold was
+    lost, recovery may have ended the run already, and then that ending and its one audit entry
+    stand. Nothing is written over them."""
     session.rollback()
-    run = session.get(Run, run_id)
+    run = session.get(Run, run_id, with_for_update=True, populate_existing=True)
     if run is None:  # pragma: no cover - the running row was committed before execution
         raise RuntimeError(f"run {run_id} vanished before its failure could be recorded")
+    if run.state != "running":
+        session.rollback()
+        log.error(
+            "run %s was already ended (%s); its failure here is not recorded", run_id, run.state
+        )
+        return run
     run.state = "failed"
     run.ended_at = _now()
     run.reject_reason = brief = _brief(error)
@@ -902,17 +917,16 @@ def _keep_running(
     next paced run, and whatever it returned is dropped. Recovery removes the leftovers and fails
     the run once it is past the timeout. Audited, in a fresh transaction."""
     session.rollback()
-    run = session.get(Run, run_id)
+    # Under the run's row lock, which recovery takes too: if the worker's hold was lost, both
+    # can come to record this for the same run, and the trail gets one entry, not two.
+    run = session.get(Run, run_id, with_for_update=True, populate_existing=True)
     if run is None:  # pragma: no cover - the running row was committed before execution
         raise RuntimeError(f"run {run_id} vanished before its state could be recorded")
+    if run.state != "running":
+        session.rollback()  # recovery ended it meanwhile, after removing what was left
+        return run
     log.error("run %s: %s; it stays running until they are removed", run_id, error)
-    audit.record(
-        session,
-        action="run.cleanup_failed",
-        actor=actor,
-        engagement_id=engagement_id,
-        detail={"run_id": run_id, "error": error},
-    )
+    _audit_cleanup_failed_once(session, run, error, actor)
     session.commit()
     session.refresh(run)
     return run

@@ -467,14 +467,16 @@ def test_the_engagement_lock_makes_a_second_worker_wait_for_the_first(ctx, monke
         finally:
             holder.commit()  # releases the lock whatever happened, so the worker can end
             other.join(timeout=10)
-    started = result[0] if result else "still claiming"
-    if started == second["id"]:  # leave no running run behind for the tests that follow
+    try:
+        started = result[0] if result else "still claiming"
+        assert waiting and started is None
+        assert _state(eng, second["id"]) == "queued"
+        _finish(eng, first["id"])
+        assert _claim(eng) == second["id"]
+    finally:
+        # Whatever failed above: neither run stays running or queued for the tests that follow.
+        _finish(eng, first["id"])
         _finish(eng, second["id"])
-    assert waiting and started is None
-    assert _state(eng, second["id"]) == "queued"
-    _finish(eng, first["id"])
-    assert _claim(eng) == second["id"]
-    _finish(eng, second["id"])
 
 
 @needs_db
@@ -508,6 +510,56 @@ def test_what_changed_while_the_claim_waited_for_the_lock_is_decided_again(ctx, 
     [rejected] = [a for a in audit if a["action"] == "run.rejected"]
     assert rejected["detail"]["run_id"] == run["id"] and rejected["detail"]["at"] == "claim"
     assert not [a for a in audit if a["action"] == "run.started"]
+
+
+@needs_db
+def test_a_cap_committed_during_a_claim_holds_the_second_run_back(ctx, monkeypatch):
+    """The scope update takes no lock. Two claims that both read "no cap" must still not start
+    two paced runs once a cap is in force: a paced claim takes the engagement lock whatever it
+    read, and decides under it. Here the first claim is in flight (lock held, run not yet
+    committed as running) and a cap is committed meanwhile; the second waits, then is held back."""
+    import threading
+
+    from sqlalchemy import false
+
+    from khandaq import runs
+    from khandaq.ledger import lock_engagement
+
+    client, eng = ctx
+    eng_id, target_id = _engagement(client, {})
+    first = _garak_run(client, eng_id, target_id, 60)
+    second = _garak_run(client, eng_id, target_id, 60)
+    monkeypatch.setattr(runs, "_waits_for_paced_run", lambda paced: false())
+    result: list[str | None] = []
+    waiting = False
+
+    with Session(eng) as holder:
+        holder.execute(text("SELECT id FROM runs WHERE id = :id FOR UPDATE"), {"id": first["id"]})
+        lock_engagement(holder, eng_id)
+        other = threading.Thread(target=lambda: result.append(_claim(eng)))
+        other.start()
+        try:
+            waiting = _waits_for_advisory_lock(eng, holder)  # it read "no cap" and still waits
+            with eng.begin() as conn:  # the owner's scope update, committed on its own
+                conn.execute(
+                    text(
+                        "UPDATE scopes SET roe = jsonb_set(roe, '{max_requests_per_minute}', "
+                        "'60') WHERE engagement_id = :e"
+                    ),
+                    {"e": eng_id},
+                )
+            holder.execute(
+                text("UPDATE runs SET state = 'running' WHERE id = :id"), {"id": first["id"]}
+            )
+        finally:
+            holder.commit()
+            other.join(timeout=10)
+    try:
+        assert waiting and result == [None]
+        assert _state(eng, second["id"]) == "queued"
+    finally:
+        _finish(eng, first["id"])
+        _finish(eng, second["id"])
 
 
 @needs_db
