@@ -56,6 +56,17 @@ def test_operators_whose_names_look_alike_when_shown_stay_two_findings():
     one, other, again = (json.dumps(f["locations"], sort_keys=True) for f in _parse(report))
     assert one != other and one == again
     assert '"fullyQualifiedName": "builtins.' + "x" * 100 + '"' in one
+    # A name may hold any character, a NUL too: where module ends and operator begins is part of
+    # what is hashed, so moving the boundary gives another location.
+    a, b = "unknown" + "x" * 101, "y" * 101
+    report = copy.deepcopy(_fixture("flagged-pickle"))
+    first = report["issues"][0]
+    first["module"], first["operator"] = a, b + "\x00" + b
+    report["issues"].append(dict(first, module=a + "\x00" + b, operator=b))
+    report["summary"]["total_issues"] = 2
+    report["summary"]["total_issues_by_severity"]["CRITICAL"] = 2
+    one, other = (json.dumps(f["locations"], sort_keys=True) for f in _parse(report))
+    assert one != other
 
 
 def test_members_whose_names_look_alike_when_shown_stay_two_findings():
@@ -106,7 +117,7 @@ def test_recorded_reports_become_schema_valid_findings(name, where):
                 {
                     "fullyQualifiedName": "builtins.getattr",
                     "properties": {
-                        "nameSha256": hashlib.sha256(b"builtins\x00getattr").hexdigest()
+                        "nameSha256": hashlib.sha256(b'["builtins", "getattr"]').hexdigest()
                     },
                 }
             ],

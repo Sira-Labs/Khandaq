@@ -112,7 +112,8 @@ def _finding(issue: object, n: int, *, engagement_id: str, run_id: str, target_r
                 "logicalLocations": [
                     {
                         "fullyQualifiedName": qualified,
-                        "properties": {"nameSha256": _digest(f"{module}\x00{operator}")},
+                        # As a JSON array: no separator that a name could contain itself.
+                        "properties": {"nameSha256": _digest(json.dumps([module, operator]))},
                     }
                 ],
             }
