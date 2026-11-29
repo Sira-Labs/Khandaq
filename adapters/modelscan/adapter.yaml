@@ -1,0 +1,27 @@
+# ModelScan adapter (spec 036). ModelScan (Protect AI, Apache-2.0) reads a model file without
+# loading it and reports the operators that would run if someone did. Khandaq orchestrates it
+# (ADR-0001); this manifest pins an exact upstream version.
+name: modelscan
+version: "0.8.8"                  # exact upstream version; bump deliberately with the contract test
+image: ghcr.io/sira-labs/khandaq-adapter-modelscan:0.8.8
+entrypoint: /usr/local/bin/wrap.py
+phases:
+  - 08-supply-chain
+frameworks:
+  - atlas
+  - owasp-llm-2025
+  - nist-ai-rmf
+# ModelScan's own severities (ADR-0004).
+severity_table:
+  CRITICAL: critical
+  HIGH: high
+  MEDIUM: medium
+  LOW: low
+resources:
+  cpu: "1"
+  memory: 2Gi
+# It reaches no network: the sandbox gives it none, and it takes the stored content of a
+# model_artifact target on standard input (the spec-035 hand-over). It sends nothing, so there
+# is no request rate to hold.
+offline: true
+paces_requests: true

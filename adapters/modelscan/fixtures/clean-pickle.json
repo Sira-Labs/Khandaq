@@ -1,0 +1,23 @@
+{
+ "summary": {
+  "total_issues_by_severity": {
+   "LOW": 0,
+   "MEDIUM": 0,
+   "HIGH": 0,
+   "CRITICAL": 0
+  },
+  "total_issues": 0,
+  "input_path": "/tmp/modelscan/scan/model.pkl",
+  "absolute_path": "/tmp/modelscan/scan",
+  "modelscan_version": "0.8.8",
+  "timestamp": "2026-11-28T22:49:45.955553",
+  "scanned": {
+   "total_scanned": 1,
+   "scanned_files": [
+    "model.pkl"
+   ]
+  }
+ },
+ "issues": [],
+ "errors": []
+}
