@@ -292,12 +292,12 @@ def test_unpaced_relay_is_unchanged():
         reader, writer = await asyncio.open_connection("127.0.0.1", port)
         writer.write(fwd._H2_PREFACE)
         await writer.drain()
-        reply = await asyncio.wait_for(reader.read(100), 5)
+        reply = await asyncio.wait_for(reader.readexactly(len(b"pong:" + fwd._H2_PREFACE)), 5)
         writer.close()
         return reply
 
     async def scenario() -> object:
-        return await _paced(await _pong_server(), None, client)
+        return await _paced(await _pong_server(exactly=len(fwd._H2_PREFACE)), None, client)
 
     assert asyncio.run(scenario()) == b"pong:" + fwd._H2_PREFACE
 
@@ -521,11 +521,11 @@ def test_paced_forwarder_holds_the_rate_end_to_end():
 
     # Three intervals between four requests, and one before the first (the run boundary).
     assert asyncio.run(scenario(_free_port())) >= 0.3
-    # And every single gap, not only their sum: a long start must not hide two requests close
-    # together. Measured where the target reads them, one loopback hop and a process behind the
-    # forwarder's write, hence the slack (spec 032, "Limits").
-    gaps = [later - earlier for earlier, later in zip(arrivals, arrivals[1:], strict=False)]
-    assert len(gaps) == 3 and min(gaps) >= 0.08, gaps
+    # All four reached the target. The spacing of each single gap is held at the forwarder's
+    # writes and asserted there (`test_requests_on_one_connection_are_written_an_interval_apart`):
+    # when the target reads them is the network's business, and a late first read would make a
+    # correct gap look short here.
+    assert len(arrivals) == 4
 
 
 class _GatedPacer(fwd.Pacer):
@@ -727,15 +727,18 @@ def test_requests_on_one_connection_are_written_an_interval_apart(monkeypatch):
     pace is held, at the forwarder's own writes to the target, each request's first bytes leave
     a full interval after those of the request before it."""
     writes: list[float] = []
+    armed = [False]  # set by the client before each request: the next write begins that request
 
     class Stamped:
-        """The forwarder's connection to the target, noting when each request starts."""
+        """The forwarder's connection to the target, noting when each request starts. Not by
+        what a chunk holds: the forwarder may read a request's first bytes in any pieces."""
 
         def __init__(self, writer):
             self._writer = writer
 
         def write(self, data):
-            if data.startswith(b"GET "):
+            if armed[0]:
+                armed[0] = False
                 writes.append(asyncio.get_running_loop().time())
             self._writer.write(data)
 
@@ -754,6 +757,7 @@ def test_requests_on_one_connection_are_written_an_interval_apart(monkeypatch):
     async def client(port: int) -> None:
         reader, writer = await real_open("127.0.0.1", port)
         for n in range(4):
+            armed[0] = True  # the answer to the request before is in: nothing else is on its way
             await _request(reader, writer, [f"GET /{n} HTTP/1.1\r\nHost: t\r\n\r\n".encode()])
         writer.close()
 
