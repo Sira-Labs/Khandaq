@@ -14,6 +14,8 @@ from pathlib import Path
 import yaml
 
 VALID_SEVERITIES = {"info", "low", "medium", "high", "critical"}
+# The stored contents an offline adapter can be handed (spec 037).
+OFFLINE_INPUTS = ("model", "dataset")
 
 
 def validate_manifest(data: dict) -> list[str]:
@@ -37,6 +39,19 @@ def validate_manifest(data: dict) -> list[str]:
             problems.append(f"severity_table maps to unknown severities: {bad}")
     if not data.get("builtin") and not data.get("image"):
         problems.append("a container image is required (or set builtin: true)")
+    inputs = data.get("inputs") or []
+    if not isinstance(inputs, list) or not all(isinstance(name, str) for name in inputs):
+        problems.append("inputs must be a list of names")
+        return problems
+    unknown = sorted(set(inputs) - set(OFFLINE_INPUTS))
+    if unknown:
+        problems.append(f"inputs names unknown contents: {unknown}")
+    if len(set(inputs)) != len(inputs):
+        problems.append("inputs names a content twice")
+    if data.get("offline") and "model" not in inputs:
+        problems.append("an offline adapter is handed at least the model (inputs)")
+    if inputs and not data.get("offline"):
+        problems.append("only an offline adapter is handed stored contents (inputs)")
     return problems
 
 
