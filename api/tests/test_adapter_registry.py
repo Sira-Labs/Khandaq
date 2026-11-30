@@ -563,6 +563,47 @@ def test_a_cap_committed_during_a_claim_holds_the_second_run_back(ctx, monkeypat
 
 
 @needs_db
+def test_a_scope_update_waits_for_a_claim_that_has_read_the_scope(ctx):
+    """The other half of the same rule: a claim that has read "no cap" under the engagement lock
+    keeps the lock until its run is committed, and the scope update takes that lock. So the cap
+    cannot be committed between the claim's last look at the scope and its run's start."""
+    import threading
+
+    from khandaq.ledger import lock_engagement
+
+    client, eng = ctx
+    eng_id, _ = _engagement(client, {})
+    capped = {
+        "allow": {"llm_endpoint": [{"host": "gw.acme.test", "models": ["assistant-v3"]}]},
+        "deny": [],
+        "roe": {"max_requests_per_minute": 60},
+    }
+    answers: list[int] = []
+
+    def update() -> None:
+        r = client.put(f"/api/engagements/{eng_id}/scope", json=capped, headers=OWNER)
+        answers.append(r.status_code)
+
+    with Session(eng) as claim:  # a claim after its last look at the scope
+        lock_engagement(claim, eng_id)
+        other = threading.Thread(target=update)
+        other.start()
+        try:
+            waiting = _waits_for_advisory_lock(eng, claim)
+            with eng.connect() as conn:  # not committed while the claim is in flight
+                roe = conn.execute(
+                    text("SELECT roe FROM scopes WHERE engagement_id = :e"), {"e": eng_id}
+                ).scalar_one()
+        finally:
+            claim.commit()
+            other.join(timeout=10)
+    assert waiting and "max_requests_per_minute" not in roe
+    assert answers == [200]
+    scope_now = client.get(f"/api/engagements/{eng_id}/scope", headers=OWNER).json()
+    assert scope_now["roe"] == {"max_requests_per_minute": 60}
+
+
+@needs_db
 def test_uncapped_paced_runs_are_not_held_back(ctx):
     client, eng = ctx
     eng_id, target_id = _engagement(client, {})

@@ -99,10 +99,13 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
    cap. So while an engagement has a cap, the worker starts a `forwarder_paced` run only when no
    other `forwarder_paced` run of that engagement is `running`; the later one stays `queued`
    (it is not rejected) and is taken once the first has ended. The check is made under the
-   engagement lock, so two workers cannot both start one; a paced claim takes that lock whether
-   or not it read a cap, because the scope update takes none and a cap may be committed while a
-   claim is in flight. Other engagements, runs without a cap and built-in adapters are not held
-   back.
+   engagement lock, so two workers cannot both start one. A paced claim takes that lock whether
+   or not it read a cap, and the scope update takes it too: a cap is either seen by a claim, or
+   committed after that claim's run is on record as `running`, never in between. A cap that is
+   added while paced runs of the engagement are already running does not stop them (they were
+   started under the rules of that moment, and each keeps its own declared rate); it holds back
+   every further paced run until all of them have ended. Other engagements, runs without a cap
+   and built-in adapters are not held back.
 7. **A run is not over while its containers are there.** Each forwarder holds only its own run's
    rate, so a forwarder left behind could relay beside the next paced run.
    - After every container run the runner removes the adapter, the forwarder and the network, one
@@ -127,7 +130,10 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
      cannot ask its daemon for its id leaves the run `running` and audits `run.cleanup_failed`
      once, and so does every worker for a run that was already `running` when migration 0014
      ran (the migration marks it `unrecorded`). Such a run is released by hand, in this order.
-     First establish which Docker host ran it (the worker that claimed it; with several hosts,
+     First make sure nothing can still create its objects: the worker that claimed it is
+     stopped, and no `docker` command it started is still running on the host. A check made
+     while a setup command is pending proves nothing, because the object can appear after it.
+     Then establish which Docker host ran it (the worker that claimed it; with several hosts,
      look on each). There, `docker rm --force khq-run-<run id> khq-fwd-<run id>` and
      `docker network rm khq-net-<run id>`, and confirm that each of the three is removed or was
      not there (`docker ps -a --filter label=khandaq.run=<run id>` and `docker network ls
