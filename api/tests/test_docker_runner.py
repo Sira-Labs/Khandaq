@@ -7,6 +7,7 @@ containment test lives in ``tests/e2e``.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import io
 import json
@@ -443,6 +444,7 @@ OFFLINE = AdapterManifest(
     resources={"cpu": "2", "memory": "4Gi"},
     paces_requests=True,
     offline=True,
+    inputs=("model", "dataset"),
 )
 INPUTS = {"model": b"synthetic model bytes", "dataset": b"synthetic,rows\n"}
 
@@ -561,15 +563,39 @@ def test_the_real_cli_feeds_standard_input_without_a_file_on_disk(tmp_path, monk
 
 
 def test_an_offline_adapter_without_inputs_is_refused():
+    from khandaq.adapters import docker
+
     cli = OfflineCli(CliResult(0, GOOD_OUTPUT, b""))
     runner = DockerRunner(OFFLINE, SETTINGS, cli=cli)
     with pytest.raises(RunnerError, match="got no inputs"):
         runner.run(_offline_request())
     with pytest.raises(RunnerError, match="does not accept a credential"):
         runner.run(_offline_request(), credential="synthetic-key-0123456789", inputs=INPUTS)
+    # Exactly the contents its manifest declares (spec 037): not one more, less or other.
+    for wrong in ({"../model": b"x"}, {"model": b"x"}, {**INPUTS, "extra": b"x"}):
+        with pytest.raises(RunnerError, match="is handed"):
+            runner.run(_offline_request(), inputs=wrong)
     with pytest.raises(RunnerError, match="unsafe name"):
-        runner.run(_offline_request(), inputs={"../model": b"x"})
+        docker.inputs_tar({"../model": b"x"})  # and the tar itself takes no such name
+    one = dataclasses.replace(OFFLINE, name="modelscan", inputs=("model",))
+    with pytest.raises(RunnerError, match="is handed"):
+        DockerRunner(one, SETTINGS, cli=cli).run(_offline_request(), inputs=INPUTS)
     # And a network adapter takes none: nothing is started for either mistake.
     with pytest.raises(RunnerError, match="takes no inputs"):
         _runner(cli).run(_request(), inputs=INPUTS)
     assert cli.calls == []
+
+
+def test_a_one_input_offline_run_hands_over_the_model_only():
+    """Spec 037: an adapter that declares the model as its only input gets a tar with that one
+    member, in the same container without network."""
+    one = dataclasses.replace(OFFLINE, name="modelscan", inputs=("model",))
+    cli = OfflineCli(CliResult(0, GOOD_OUTPUT, b""))
+    model = {"model": INPUTS["model"]}
+    result = DockerRunner(one, SETTINGS, cli=cli).run(_offline_request(), inputs=model)
+    assert result["findings"]
+    assert [c[0] for c in cli.calls] == ["create", "start", "rm"]
+    assert _value(cli.find("create"), "--network") == "none"
+    with tarfile.open(fileobj=io.BytesIO(cli.stdin["start"]), mode="r:") as tar:
+        members = {m.name: (tar.extractfile(m).read(), m.isfile(), m.mode) for m in tar}
+    assert members == {"model": (INPUTS["model"], True, 0o444)}
