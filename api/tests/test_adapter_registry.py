@@ -45,6 +45,7 @@ def test_container_manifests_match_their_adapter_yaml(manifest):
     assert manifest.forwarder_paced == disk.get("forwarder_paced", False)
     assert manifest.accepts_credential == disk.get("accepts_credential", False)
     assert manifest.offline == disk.get("offline", False)
+    assert list(manifest.inputs) == disk.get("inputs", [])
     assert manifest.problems() == []
 
 
@@ -69,15 +70,35 @@ def test_art_is_a_registered_offline_adapter():
     assert art is not None and not art.builtin and art.offline is True
     assert art.image == "ghcr.io/sira-labs/khandaq-adapter-art:1.20.1"
     assert art.paces_requests is True and art.accepts_credential is False
-    assert [m.name for m in all_manifests() if m.offline] == ["art"]
+    assert art.inputs == ("model", "dataset")
+    assert [m.name for m in all_manifests() if m.offline] == ["art", "modelscan"]
 
 
-def test_modelscan_is_not_runnable_yet():
-    """Spec 036 ships the ModelScan adapter (wrapper, pinned image, recorded fixtures). An
-    offline run with one input, which it needs, is spec 037: until then it is in no registry and
-    no run can be queued for it."""
-    assert get_manifest("modelscan") is None
-    assert "modelscan" not in [m.name for m in all_manifests()]
+def test_modelscan_is_a_registered_offline_adapter_with_one_input():
+    """Spec 037: ModelScan is handed the stored model and nothing else. It sends nothing, so it
+    holds any rate cap, and there is no credential it could use."""
+    scanner = get_manifest("modelscan")
+    assert scanner is not None and not scanner.builtin and scanner.offline is True
+    assert scanner.inputs == ("model",)
+    assert scanner.image == "ghcr.io/sira-labs/khandaq-adapter-modelscan:0.8.8"
+    assert scanner.paces_requests is True and scanner.accepts_credential is False
+
+
+@pytest.mark.parametrize(
+    ("offline", "inputs", "problem"),
+    [
+        (True, (), "at least the model"),
+        (True, ("dataset",), "at least the model"),
+        (True, ("model", "weights"), "unknown contents"),
+        (True, ("model", "model"), "twice"),
+        (False, ("model",), "only an offline adapter"),
+    ],
+)
+def test_a_manifest_with_inconsistent_inputs_is_invalid(offline, inputs, problem):
+    import dataclasses
+
+    broken = dataclasses.replace(get_manifest("modelscan"), offline=offline, inputs=inputs)
+    assert any(problem in issue for issue in broken.problems()), broken.problems()
 
 
 CAP = {"max_requests_per_minute": 60}
@@ -667,3 +688,26 @@ def test_uncapped_paced_runs_are_not_held_back(ctx):
     assert _claim(eng) == second["id"]
     _finish(eng, first["id"])
     _finish(eng, second["id"])
+
+
+def test_the_manifest_validator_in_ci_knows_the_same_rules_for_inputs():
+    """CI validates `adapter.yaml` with `adapters/_tooling/validate_manifests.py`, the worker
+    runs the registry. Both must call the same manifests invalid (spec 037)."""
+    import importlib.util
+
+    path = REPO / "adapters" / "_tooling" / "validate_manifests.py"
+    spec = importlib.util.spec_from_file_location("validate_manifests", path)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    good = yaml.safe_load((REPO / "adapters" / "modelscan" / "adapter.yaml").read_text())
+    assert tool.validate_manifest(good) == []
+    for change, problem in (
+        ({"inputs": []}, "at least the model"),
+        ({"inputs": ["dataset"]}, "at least the model"),
+        ({"inputs": ["model", "weights"]}, "unknown contents"),
+        ({"inputs": ["model", "model"]}, "twice"),
+        ({"offline": False}, "only an offline adapter"),
+        ({"inputs": "model"}, "must be a list"),
+    ):
+        problems = tool.validate_manifest({**good, **change})
+        assert any(problem in p for p in problems), (change, problems)

@@ -10,6 +10,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+# What an offline adapter can be handed (spec 037): the run's model, and a dataset target.
+OFFLINE_INPUTS = ("model", "dataset")
+
 
 @dataclass(frozen=True)
 class AdapterManifest:
@@ -35,6 +38,10 @@ class AdapterManifest:
     # True when the adapter reaches no network and takes the stored content of its targets as
     # input (spec 035). It runs in a container without any network, on a `model_artifact` target.
     offline: bool = False
+    # The stored contents an offline adapter is handed, by name (spec 037): ``model`` is the
+    # content of the run's own target, ``dataset`` that of the target in ``dataset_target_id``.
+    # The scope lock decides each of them; nothing that is not named here reaches the container.
+    inputs: tuple[str, ...] = ()
 
     def problems(self) -> list[str]:
         """Return reasons this manifest is invalid (empty list = valid)."""
@@ -54,4 +61,13 @@ class AdapterManifest:
                 issues.append(f"severity_table maps to unknown severities: {bad}")
         if not self.builtin and not self.image:
             issues.append("a container image is required (or mark the adapter builtin)")
+        unknown = sorted(set(self.inputs) - set(OFFLINE_INPUTS))
+        if unknown:
+            issues.append(f"inputs names unknown contents: {unknown}")
+        if len(set(self.inputs)) != len(self.inputs):
+            issues.append("inputs names a content twice")
+        if self.offline and "model" not in self.inputs:
+            issues.append("an offline adapter is handed at least the model (inputs)")
+        if self.inputs and not self.offline:
+            issues.append("only an offline adapter is handed stored contents (inputs)")
         return issues

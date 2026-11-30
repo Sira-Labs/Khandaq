@@ -25,6 +25,7 @@ EVIDENCE_KEY = "synthetic-test-evidence-key-0123456789"
 MODEL = b"synthetic model bytes \x00\x01 " * 40
 DATA = b"synthetic,evaluation,rows\n" * 30
 OTHER = b"another synthetic dataset\n" * 30
+STRANGER = b"a synthetic model nobody authorised\n" * 30
 MODEL_AT, DATA_AT = "s3://sow-bucket/model.skops", "s3://sow-bucket/eval.npz"
 LLM = {"base_url": "https://gw.acme.test/v1/chat/completions", "model": "assistant-v3"}
 
@@ -129,6 +130,8 @@ def _engagement(
         "dataset": _target(client, eng_id, "dataset", {"digest": _digest(DATA)}),
         "unlisted": _target(client, eng_id, "dataset", {"digest": _digest(OTHER)}),
         "llm": _target(client, eng_id, "llm_endpoint", LLM),
+        # A model that no allow rule lets in at all; its content is stored all the same.
+        "stranger": _target(client, eng_id, "model_artifact", {"digest": _digest(STRANGER)}),
         # The allowed locations, but another digest (and that digest's content).
         "model_by_location": _target(
             client, eng_id, "model_artifact", {"digest": _digest(OTHER), "location": MODEL_AT}
@@ -144,6 +147,7 @@ def _engagement(
     if upload_dataset:
         _upload(client, eng_id, ids["dataset"], DATA)
     _upload(client, eng_id, ids["unlisted"], OTHER)
+    _upload(client, eng_id, ids["stranger"], STRANGER)
     allow: dict = {
         "model_artifact": [{"digest": _digest(MODEL), "location": MODEL_AT}],
         "llm_endpoint": [{"host": "gw.acme.test", "models": ["assistant-v3"]}],
@@ -359,5 +363,117 @@ def test_tampered_content_fails_the_run_before_the_runner(env, which):
     runner = RecordingRunner()
     assert _claim_and_execute(db, run["id"], runner) == "failed"
     assert runner.calls == []  # no container for content that is not what was authorised
+    failed = [d for d in _audit(db, ids["eng"], "run.failed") if d["run_id"] == run["id"]]
+    assert "stored content unusable" in failed[0]["error"]
+
+
+# --- spec 037: an offline adapter that is handed the model only (ModelScan) -----------------------
+
+
+def test_a_one_input_run_is_queued_and_hands_over_the_model_only(env):
+    client, db, _ = env
+    ids = _engagement(client, "one input")
+    run = _run(client, ids, adapter="modelscan")
+    assert run["state"] == "queued", run
+    runner = RecordingRunner()
+    assert _claim_and_execute(db, run["id"], runner) == "succeeded"
+
+    ((request, inputs),) = runner.calls
+    assert inputs == {"model": MODEL}  # the dataset of the engagement is not this run's business
+    assert request["target"] == {"type": "model_artifact", "spec": {"digest": _digest(MODEL)}}
+    assert request["inputs"] == {"model": {"sha256": _digest(MODEL), "bytes": len(MODEL)}}
+    assert request["params"] == {}
+    started = [d for d in _audit(db, ids["eng"], "run.started") if d["run_id"] == run["id"]]
+    assert started[0]["inputs"] == {"model": _digest(MODEL)}
+    assert started[0]["credential"] == "none"
+
+
+@pytest.mark.parametrize(
+    ("setup", "target", "reason"),
+    [
+        ({}, "llm", "runs on a model_artifact target"),
+        ({}, "dataset", "runs on a model_artifact target"),
+        # In scope for the lock by its location, but no rule names this digest.
+        ({}, "model_by_location", "model: the scope allows"),
+        ({"upload_model": False}, "model", "model: no content is stored"),
+    ],
+)
+def test_a_one_input_run_needs_its_model_in_scope_by_digest_and_stored(env, setup, target, reason):
+    client, db, _ = env
+    ids = _engagement(client, f"one input refused {target}", **setup)
+    run = _run(client, ids, adapter="modelscan", target=target)
+    assert run["state"] == "rejected", run
+    assert reason in run["reject_reason"], run["reject_reason"]
+    rejected = _audit(db, ids["eng"], "run.rejected")
+    assert len(rejected) == 1 and rejected[0]["run_id"] == run["id"]
+    assert _audit(db, ids["eng"], "run.queued") == []
+
+
+def test_a_one_input_run_is_refused_outside_the_scope(env):
+    """The lock itself, before anything about content: a model no allow rule lets in at all,
+    although its content is stored."""
+    client, db, _ = env
+    ids = _engagement(client, "one input out of scope")
+    run = _run(client, ids, adapter="modelscan", target="stranger")
+    assert run["state"] == "rejected", run
+    assert "model: " not in run["reject_reason"]  # refused by the lock, before any content rule
+    assert _audit(db, ids["eng"], "run.queued") == []
+
+
+def test_a_one_input_run_names_no_dataset(env):
+    """ModelScan is handed no dataset, so a dataset would be neither checked nor used. A run
+    that names one is refused: its record must not show a target as if it had been part of it.
+    Even a dataset that is in scope and stored."""
+    client, db, _ = env
+    ids = _engagement(client, "one input, a dataset named")
+    run = _run(client, ids, adapter="modelscan", dataset_target_id=ids["dataset"])
+    assert run["state"] == "rejected", run
+    assert "takes no dataset" in run["reject_reason"]
+    assert _audit(db, ids["eng"], "run.rejected")[-1]["run_id"] == run["id"]
+
+
+def test_under_a_rate_cap_a_one_input_run_declares_a_rate_too(env):
+    client, _, _ = env
+    ids = _engagement(client, "one input capped", roe={"max_requests_per_minute": 30})
+    without = _run(client, ids, adapter="modelscan")
+    assert without["state"] == "rejected" and "rate_per_minute" in without["reject_reason"]
+    assert _run(client, ids, adapter="modelscan", rate_per_minute=10)["state"] == "queued"
+
+
+def test_the_claim_checks_a_one_input_run_again(env):
+    """Queued in scope; the allow rule for the model is gone when the worker claims it."""
+    client, db, _ = env
+    ids = _engagement(client, "one input, claim")
+    run = _run(client, ids, adapter="modelscan")
+    assert run["state"] == "queued", run
+    with db.begin() as conn:
+        conn.execute(
+            text("UPDATE scopes SET allow = allow - 'model_artifact' WHERE engagement_id = :e"),
+            {"e": ids["eng"]},
+        )
+    runner = RecordingRunner()
+    assert _claim_and_execute(db, run["id"], runner) == "rejected"
+    assert runner.calls == []
+    assert _audit(db, ids["eng"], "run.rejected")[-1]["at"] == "claim"
+    assert _audit(db, ids["eng"], "run.started") == []
+
+
+def test_tampered_content_fails_a_one_input_run(env):
+    client, db, settings = env
+    ids = _engagement(client, "one input tamper")
+    run = _run(client, ids, adapter="modelscan")
+    with db.connect() as conn:
+        key = conn.execute(
+            text("SELECT object_key FROM target_artefacts WHERE target_id = :t"),
+            {"t": ids["model"]},
+        ).scalar_one()
+    path = Path(settings.evidence_dir) / key
+    blob = path.read_bytes()
+    os.chmod(path, 0o640)
+    path.write_bytes(blob[:-1] + bytes([blob[-1] ^ 1]))
+
+    runner = RecordingRunner()
+    assert _claim_and_execute(db, run["id"], runner) == "failed"
+    assert runner.calls == []
     failed = [d for d in _audit(db, ids["eng"], "run.failed") if d["run_id"] == run["id"]]
     assert "stored content unusable" in failed[0]["error"]

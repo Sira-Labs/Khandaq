@@ -522,7 +522,27 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       in the nightly sandbox); the pinned requirements were installed with pip and the tests
       run against them. Follow-ups: spec 037 (register, one-input offline runs); Keras and
       TensorFlow formats; ModelAudit and the consensus; AI-BOM.
-- [ ] S9-2 — spec 037 ModelScan runs on stored content (to write): offline runs with one input.
+      From the review of the PR (same night): a finding is one operator in one file or archive
+      member, so the member is in the location and thereby in the fingerprint; the location
+      also carries the SHA-256 of the member's name and of module and operator as reported (a
+      JSON pair, no separator a name could contain), because the shown names are cleaned and
+      cut and two could look alike. An archive with two members of one name is refused, and so
+      is one with two names ModelScan reports as the same (it tidies `a//b.pkl` to `a/b.pkl`,
+      seen on the pinned tool); the coverage compares members under the reported name.
+- [x] S9-2 — spec 037 ModelScan runs on stored content (nightly run of 2026-11-30, UTC):
+      `modelscan` is registered. An offline adapter now declares the stored contents it is
+      handed (`inputs` in the manifest and in `adapter.yaml`): `art` the model and the dataset,
+      `modelscan` the model only. The scope lock decides each declared content as in spec 035
+      (in scope, digest named by an allow rule, content stored), the claim checks again, and
+      the runner refuses a hand-over that is not exactly the declared names. Decisions: a run
+      of an adapter without a dataset is rejected if it names `dataset_target_id`, rather than
+      ignoring it, so that no run's record shows a target that was never checked; `inputs` is a
+      closed list (`model`, `dataset`) validated in the registry and by the CI validator, with
+      a test that both call the same manifests invalid; the adapter list of the API and the
+      console are unchanged (a launcher for offline runs is its own story, and the same lines
+      are open in the spec-032 PR); `scope.py` is untouched. The release builds the ModelScan
+      image. Not done: no run on a Docker host (none in the nightly sandbox). Next in the
+      sprint: a console launcher for offline runs, then ModelAudit and the consensus.
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 

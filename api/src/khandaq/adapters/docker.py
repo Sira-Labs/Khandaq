@@ -557,6 +557,12 @@ class DockerRunner:
                 raise RunnerError(f"adapter {self.manifest.name} does not accept a credential")
             if not inputs:
                 raise RunnerError(f"adapter {self.manifest.name} runs offline and got no inputs")
+            if set(inputs) != set(self.manifest.inputs):
+                # Exactly what the manifest declares (spec 037): never one content more.
+                raise RunnerError(
+                    f"adapter {self.manifest.name} is handed {sorted(self.manifest.inputs)}, "
+                    f"not {sorted(inputs)}"
+                )
             return self._run_offline(request, inputs)
         if inputs:
             raise RunnerError(f"adapter {self.manifest.name} takes no inputs")
