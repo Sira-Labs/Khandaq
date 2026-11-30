@@ -235,6 +235,7 @@ def test_the_manifest_matches_the_wrapper():
     assert manifest["severity_table"] == wrap.SEVERITIES
     assert set(manifest["frameworks"]) == {framework for framework, _ in wrap.FRAMEWORKS}
     assert manifest["offline"] is True
+    assert manifest["inputs"] == ["model"]  # what the wrapper takes from the hand-over (spec 037)
     pins = (ADAPTER / "requirements.txt").read_text().splitlines()
     assert f"modelscan=={wrap.VERSION}" in pins
     # Every requirement is pinned exactly (ADR-0001).

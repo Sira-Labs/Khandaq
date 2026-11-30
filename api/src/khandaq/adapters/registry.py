@@ -66,9 +66,26 @@ ART = AdapterManifest(
     resources={"cpu": "2", "memory": "4Gi"},
     paces_requests=True,
     offline=True,
+    inputs=("model", "dataset"),
 )
 
-_REGISTRY = {m.name: m for m in (ECHO, GARAK, MCP_SCANNER, ART)}
+# ModelScan reads one stored model file without loading it, in a container without network
+# (specs 036 and 037). It is handed the model only, and sends nothing to anyone.
+MODELSCAN = AdapterManifest(
+    name="modelscan",
+    version="0.8.8",
+    phases=["08-supply-chain"],
+    frameworks=["atlas", "owasp-llm-2025", "nist-ai-rmf"],
+    severity_table={"CRITICAL": "critical", "HIGH": "high", "MEDIUM": "medium", "LOW": "low"},
+    image="ghcr.io/sira-labs/khandaq-adapter-modelscan:0.8.8",
+    entrypoint="/usr/local/bin/wrap.py",
+    resources={"cpu": "1", "memory": "2Gi"},
+    paces_requests=True,
+    offline=True,
+    inputs=("model",),
+)
+
+_REGISTRY = {m.name: m for m in (ECHO, GARAK, MCP_SCANNER, ART, MODELSCAN)}
 
 
 def get_manifest(name: str) -> AdapterManifest | None:

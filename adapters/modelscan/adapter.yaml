@@ -24,4 +24,7 @@ resources:
 # model_artifact target on standard input (the spec-035 hand-over). It sends nothing, so there
 # is no request rate to hold.
 offline: true
+# The stored contents it is handed, by name (spec 037).
+inputs:
+  - model
 paces_requests: true

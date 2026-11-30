@@ -155,9 +155,11 @@ def input_refusal(
     """Why this adapter cannot run on this target with the content it would need, or ``None``
     (spec 035).
 
-    An offline adapter runs on a stored model and a stored dataset. The dataset is a second
-    target of the run, so the scope lock decides it exactly as it decided the first: default
-    deny, with the same parameters. Stored content gives no permission; missing content refuses.
+    An offline adapter runs on the stored contents its manifest names (spec 037): the model,
+    and for some a dataset. The dataset is a second target of the run, so the scope lock decides
+    it exactly as it decided the first: default deny, with the same parameters. Stored content
+    gives no permission; missing content refuses. A content the adapter does not declare is
+    never handed over, so a run may not name a target for it either.
     """
     if not manifest.offline:
         # A container adapter reaches its target over the network; stored content has none.
@@ -166,15 +168,22 @@ def input_refusal(
         return None
     if target.type != "model_artifact":
         return f"adapter '{manifest.name}' runs on a model_artifact target, not a {target.type}"
-    dataset = dataset_target(session, engagement.id, params)
-    if dataset is None:
-        return "dataset: 'dataset_target_id' must name a dataset target of this engagement"
-    reason = scope_refusal(session, engagement, dataset, params)
-    if reason is not None:
-        return f"dataset: {reason}"
+    wanted_targets = {"model": target}
+    if "dataset" in manifest.inputs:
+        dataset = dataset_target(session, engagement.id, params)
+        if dataset is None:
+            return "dataset: 'dataset_target_id' must name a dataset target of this engagement"
+        reason = scope_refusal(session, engagement, dataset, params)
+        if reason is not None:
+            return f"dataset: {reason}"
+        wanted_targets["dataset"] = dataset
+    elif "dataset_target_id" in (params or {}):
+        # It would be neither checked nor used: the run's record must not name it.
+        return f"dataset: adapter '{manifest.name}' takes no dataset; remove 'dataset_target_id'"
     scope_row = session.get(Scope, engagement.id)
     allow = (scope_row.allow if scope_row is not None else None) or {}
-    for name, wanted in (("model", target), ("dataset", dataset)):
+    for name in manifest.inputs:
+        wanted = wanted_targets[name]
         try:
             digest = artefacts.declared_digest(wanted)
         except ArtefactError as exc:
@@ -219,12 +228,12 @@ def _start(
     run.started_at = _now()
     detail["credential"] = target_credentials.planned_use(session, target, manifest)
     if manifest.offline:
-        # Which bytes this run is about: the digests the two targets declare (spec 035).
-        dataset = dataset_target(session, run.engagement_id, run.params or {})
-        detail["inputs"] = {
-            "model": target.spec.get("digest"),
-            "dataset": dataset.spec.get("digest") if dataset is not None else None,
-        }
+        # Which bytes this run is about: the digest each declared input's target declares
+        # (specs 035 and 037).
+        detail["inputs"] = {"model": target.spec.get("digest")}
+        if "dataset" in manifest.inputs:
+            dataset = dataset_target(session, run.engagement_id, run.params or {})
+            detail["inputs"]["dataset"] = dataset.spec.get("digest") if dataset else None
     audit.record(
         session,
         action="run.started",
@@ -369,13 +378,13 @@ def _offline_inputs(
     """The verified contents an offline run is handed, or ``None`` for any other adapter."""
     if not manifest.offline:
         return None
-    dataset = dataset_target(session, run.engagement_id, run.params or {})
-    if dataset is None:
-        raise ArtefactError(409, "the run's dataset target is gone")
-    return {
-        "model": artefacts.read_artefact(session, target, settings),
-        "dataset": artefacts.read_artefact(session, dataset, settings),
-    }
+    contents = {"model": artefacts.read_artefact(session, target, settings)}
+    if "dataset" in manifest.inputs:
+        dataset = dataset_target(session, run.engagement_id, run.params or {})
+        if dataset is None:
+            raise ArtefactError(409, "the run's dataset target is gone")
+        contents["dataset"] = artefacts.read_artefact(session, dataset, settings)
+    return contents
 
 
 def execute_run(session: Session, run_id: str, *, actor: User | None = None, runner=None) -> Run:
