@@ -216,6 +216,11 @@ def test_pace_argument_must_be_positive(bad):
 
 def test_usable_pace_is_the_one_rule_for_admission_and_forwarder():
     assert fwd.usable_pace(0.5) and fwd.usable_pace(600) and fwd.usable_pace(1e-300)
+    # An interval the clock cannot count would let the next turn through at once: at a monotonic
+    # time of 2**20 s, adding 6e-19 s changes nothing. The fastest pace held is one per ms.
+    assert fwd.usable_pace(fwd.MAX_PACE) and not fwd.usable_pace(fwd.MAX_PACE * 1.01)
+    assert not fwd.usable_pace(1e20) and 1048576.0 + 60 / 1e20 == 1048576.0
+    assert 1048576.0 + 60 / fwd.MAX_PACE > 1048576.0
     for bad in (0, -1, float("nan"), float("inf"), 1e-308, 10**400):
         assert not fwd.usable_pace(bad)
 
@@ -555,7 +560,7 @@ def test_the_target_sees_nothing_of_a_connection_before_its_slot():
 
     async def handle(reader, writer):
         seen.append(b"connected")
-        seen.append(await reader.read(100))
+        seen.append(await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5))
         writer.write(b"HTTP/1.1 204 No Content\r\n\r\n")
         await writer.drain()
         writer.close()
@@ -570,7 +575,7 @@ def test_the_target_sees_nothing_of_a_connection_before_its_slot():
         await asyncio.sleep(0.05)
         before = list(seen)
         pacer.gate.set()
-        reply = await asyncio.wait_for(reader.read(100), 5)
+        reply = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
         writer.close()
         return before, reply
 

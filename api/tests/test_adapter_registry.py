@@ -146,6 +146,19 @@ def ctx():
     eng.dispose()
 
 
+@pytest.fixture(autouse=True)
+def _no_run_left_behind(request):
+    """The module shares one database and a claim takes the oldest queued run of any engagement.
+    Whatever a test asserted or failed at, it leaves no queued or running run for the next."""
+    yield
+    if "ctx" in request.fixturenames:
+        _, eng = request.getfixturevalue("ctx")
+        with eng.begin() as conn:
+            conn.execute(
+                text("UPDATE runs SET state = 'failed' WHERE state IN ('queued', 'running')")
+            )
+
+
 def _engagement(client, roe: dict) -> tuple[str, str]:
     eng_id = client.post("/api/engagements", json={"name": "rate"}, headers=OWNER).json()["id"]
     target_id = client.post(
@@ -601,6 +614,47 @@ def test_a_scope_update_waits_for_a_claim_that_has_read_the_scope(ctx):
     assert answers == [200]
     scope_now = client.get(f"/api/engagements/{eng_id}/scope", headers=OWNER).json()
     assert scope_now["roe"] == {"max_requests_per_minute": 60}
+
+
+@needs_db
+def test_a_scope_update_that_waited_sees_that_the_engagement_was_closed(ctx):
+    """The update waits for the engagement lock. If the engagement is closed meanwhile, the
+    update decides on the state as it is after the wait: 409, no scope change, no audit entry
+    after `engagement.closed`."""
+    import threading
+
+    from khandaq.ledger import lock_engagement
+
+    client, eng = ctx
+    eng_id, _ = _engagement(client, {})
+    capped = {
+        "allow": {"llm_endpoint": [{"host": "gw.acme.test", "models": ["assistant-v3"]}]},
+        "deny": [],
+        "roe": {"max_requests_per_minute": 60},
+    }
+    answers: list[int] = []
+
+    def update() -> None:
+        r = client.put(f"/api/engagements/{eng_id}/scope", json=capped, headers=OWNER)
+        answers.append(r.status_code)
+
+    with Session(eng) as closing:  # the close, holding the lock until it commits
+        lock_engagement(closing, eng_id)
+        other = threading.Thread(target=update)
+        other.start()
+        try:
+            waiting = _waits_for_advisory_lock(eng, closing)
+            closing.execute(
+                text("UPDATE engagements SET state = 'closed' WHERE id = :e"), {"e": eng_id}
+            )
+        finally:
+            closing.commit()
+            other.join(timeout=10)
+    assert waiting and answers == [409]
+    scope_now = client.get(f"/api/engagements/{eng_id}/scope", headers=OWNER).json()
+    assert scope_now["roe"] == {}
+    audit = client.get(f"/api/engagements/{eng_id}/audit", headers=OWNER).json()
+    assert not [a for a in audit if a["action"] == "scope.changed"]
 
 
 @needs_db

@@ -384,9 +384,12 @@ def _remove(docker: DockerCli, run_id: str, credential: str | None) -> bool:
             log.error("removing %s failed: %s", args[-1], redact(str(exc), credential))
             gone = False
             continue
-        detail = redact(result.stderr.decode("utf-8", "replace").strip(), credential)
-        if result.returncode != 0 and not _says_absent(detail, args[-1]):
-            log.error("removing %s failed: %s", args[-1], detail)
+        # Judged on what the daemon said, logged redacted: a credential that happens to be a
+        # word of the daemon's "no such container" would otherwise be cut out of that answer
+        # and make an object that is gone look left over.
+        raw = result.stderr.decode("utf-8", "replace").strip()
+        if result.returncode != 0 and not _says_absent(raw, args[-1]):
+            log.error("removing %s failed: %s", args[-1], redact(raw, credential))
             gone = False
     return gone
 

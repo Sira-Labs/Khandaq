@@ -198,6 +198,7 @@ def set_scope(
     # committed after the claim's run is on record. Never in between, where a second paced run
     # could start beside the first under a cap neither claim saw.
     lock_engagement(session, eng.id)
+    session.refresh(eng)  # it may have been closed while this request waited for the lock
     existing = session.get(Scope, eng.id, populate_existing=True)
     if eng.state == "closed":
         raise HTTPException(409, "cannot change scope on a closed engagement")

@@ -153,7 +153,8 @@ def adapter_refusal(
         # Also without a cap: a declared rate is kept, and this one cannot be.
         return (
             f"adapter '{manifest.name}' is paced by the run's forwarder, which needs a"
-            f" rate_per_minute above 0, got {pace!r}: a rate of 0/min lets the run send nothing"
+            f" rate_per_minute above 0 and at most {egress_forwarder.MAX_PACE:g}, got {pace!r}:"
+            " a rate of 0/min lets the run send nothing, and one above that cannot be counted"
         )
     if not _capped(roe) or manifest.paces_requests or pace is not None:
         return None

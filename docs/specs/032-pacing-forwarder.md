@@ -88,8 +88,8 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
    - an adapter with `forwarder_paced` passes when the declared rate is a number greater than 0;
    - any other adapter is refused, as before.
 
-   A `forwarder_paced` adapter with a declared rate the forwarder cannot hold (0, or not a finite
-   number) is refused with or without a cap ("a rate of 0/min lets the run send nothing"): the run
+   A `forwarder_paced` adapter with a declared rate the forwarder cannot hold (0, not a finite
+   number, or above 60000/min, where the interval falls below what the clock counts) is refused with or without a cap ("a rate of 0/min lets the run send nothing"): the run
    could only time out.
 
    It applies at the same places: run creation, the campaign scheduler, the worker's claim,
@@ -132,7 +132,11 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
      ran (the migration marks it `unrecorded`). Such a run is released by hand, in this order.
      First make sure nothing can still create its objects: the worker that claimed it is
      stopped, and no `docker` command it started is still running on the host. A check made
-     while a setup command is pending proves nothing, because the object can appear after it.
+     while a setup command is pending proves nothing, because the object can appear after it,
+     and the daemon can go on with a request after the command that sent it has stopped. So
+     the daemon must be known to have nothing in flight for this run either: it has been
+     restarted since, or the check below is made twice, some minutes apart, and finds nothing
+     both times. If neither can be had, the mark stays as it is.
      Then establish which Docker host ran it (the worker that claimed it; with several hosts,
      look on each). There, `docker rm --force khq-run-<run id> khq-fwd-<run id>` and
      `docker network rm khq-net-<run id>`, and confirm that each of the three is removed or was
@@ -157,6 +161,13 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
      container, and a removal right after that finds nothing. Such a run is reported as having
      leftovers, stays `running`, and recovery removes what is there once it is stale. A setup
      command that returned an error created nothing and is an ordinary failure.
+     Settlement is by time, and only by time: Docker offers no way to ask a daemon whether a
+     request whose client has gone is still being carried out. A setup command is cut off
+     within the first minutes after the claim; recovery looks at the run no earlier than the
+     cutoff (the start budget, the adapter timeout, the runner's own steps and ten minutes),
+     so at least the adapter timeout plus ten minutes lie between the cut-off and recovery's
+     removal. A daemon that completes an abandoned `create` later than that is outside what
+     Khandaq can bound (see "Limits").
    - An object counts as gone only when the Docker daemon says that this very container or
      network does not exist. Any other failure (a missing Docker context, a daemon that cannot
      be reached) leaves the run `running`.
@@ -223,6 +234,12 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
   minutes, so no restart is needed. In both cases recovery waits until the run is stale (longer
   than a live run can take, Behaviour 7); until then the lost run stays `running` and nothing
   paced starts beside it.
+- A setup command that was cut off leaves a request with the Docker daemon that nobody can
+  ask about. Recovery ends such a run when its removal finds nothing, at least the adapter
+  timeout plus ten minutes after the cut-off (Behaviour 7). A daemon that still creates the
+  container after that would leave a forwarder with no run that owns it, beside the next paced
+  run. Nothing in Docker's interface lets Khandaq rule that out; a daemon that slow is hung, and
+  restarting it clears the request.
 - Recovery and a live worker are kept apart by three things: the hold, the fence and the age
   cutoff (Behaviour 7). They fail together only in a double fault: the hold's connection is
   lost **and** a local step between the fence and the first Docker call (writing the run's env

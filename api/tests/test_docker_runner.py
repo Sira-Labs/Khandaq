@@ -548,6 +548,16 @@ def test_lookups_that_never_return_are_bounded():
     lookups_ended()  # an earlier test's lookup may still be on its way out
     release, asked = threading.Event(), []
 
+    def entered(count: int) -> bool:
+        """Whether ``count`` lookups have reached the resolver, within a deadline: a lookup
+        holds its place before its thread gets as far as the resolver."""
+        import time
+
+        deadline = time.monotonic() + 5
+        while len(asked) < count and time.monotonic() < deadline:
+            time.sleep(0.005)
+        return len(asked) == count
+
     def hangs(host: str, port: int) -> list[str]:
         asked.append(host)
         release.wait(10)
@@ -560,6 +570,7 @@ def test_lookups_that_never_return_are_bounded():
         for _ in range(docker.RESOLVER_SLOTS):
             with pytest.raises(RunnerError, match="took longer than"):
                 runner.run(_request())
+        assert entered(docker.RESOLVER_SLOTS)
         with pytest.raises(RunnerError, match="have not returned"):
             runner.run(_request())
         assert len(asked) == docker.RESOLVER_SLOTS  # the refused one asked no resolver
@@ -572,7 +583,7 @@ def test_lookups_that_never_return_are_bounded():
         for _ in range(docker.RESOLVER_SLOTS):
             with pytest.raises(RunnerError, match="took longer than"):
                 runner.run(_request())
-        assert len(asked) - before == docker.RESOLVER_SLOTS
+        assert entered(before + docker.RESOLVER_SLOTS)
         with pytest.raises(RunnerError, match="have not returned"):
             runner.run(_request())
         assert len(asked) - before == docker.RESOLVER_SLOTS
@@ -744,6 +755,23 @@ def test_a_setup_command_that_did_not_return_leaves_the_run_unsettled():
     with pytest.raises(RunnerError, match="could not start the forwarder") as exc:
         _runner(Refused(CliResult(0, GOOD_OUTPUT, b""))).run(_request())
     assert not isinstance(exc.value, LeftoversError)
+
+
+def test_a_credential_that_is_a_word_of_the_daemons_answer_does_not_hide_a_removal():
+    """ "No such container: khq-fwd-…" is the daemon saying the object is gone. It is judged as
+    the daemon said it; only the log is redacted. A credential like `container` would otherwise
+    be cut out of the answer, and a clean run would be reported as having leftovers."""
+    from khandaq.adapters import docker
+
+    class Gone(FakeCli):
+        def __call__(self, args, *, timeout=None, stdout_limit=None):
+            self.calls.append(list(args))
+            kind = "network {} not found" if args[0] == "network" else "No such container: {}"
+            message = "Error response from daemon: " + kind.format(args[-1])
+            return CliResult(1, b"", message.encode())
+
+    assert docker._remove(Gone(CliResult(0, b"", b"")), "run_abc", "container") is True
+    assert docker._remove(Gone(CliResult(0, b"", b"")), "run_abc", "not found") is True
 
 
 def test_the_daemon_is_identified_by_its_own_id():

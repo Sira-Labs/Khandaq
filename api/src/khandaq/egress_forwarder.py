@@ -60,19 +60,27 @@ def parse_address(value: str) -> tuple[str, int]:
     return host, port
 
 
+# The fastest pace that is held: one turn per millisecond. An interval far below the clock's
+# resolution adds nothing to a timestamp, so the next turn would be let through at once.
+MAX_PACE = 60_000.0
+
+
 def parse_pace(value: str) -> float:
     """A requests-per-minute pace: a finite number above 0 whose interval is finite too."""
     pace = float(value)
     if not usable_pace(pace):
-        raise ValueError(f"the pace must be a finite number above 0, got {value!r}")
+        raise ValueError(
+            f"the pace must be a finite number above 0 and at most {MAX_PACE:g}, got {value!r}"
+        )
     return pace
 
 
 def usable_pace(pace: float) -> bool:
     """Whether one turn per ``60 / pace`` seconds can be held. A rate so small that the interval
-    overflows (``1e-308``) would never let a turn through, so it is no rate at all."""
+    overflows (``1e-308``) would never let a turn through, so it is no rate at all; one above
+    ``MAX_PACE`` has an interval the clock cannot count."""
     try:
-        return math.isfinite(pace) and pace > 0 and math.isfinite(60.0 / pace)
+        return math.isfinite(pace) and 0 < pace <= MAX_PACE and math.isfinite(60.0 / pace)
     except OverflowError:  # an integer too large for a float
         return False
 
