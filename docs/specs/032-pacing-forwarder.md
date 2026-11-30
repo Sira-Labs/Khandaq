@@ -134,9 +134,10 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
      stopped, and no `docker` command it started is still running on the host. A check made
      while a setup command is pending proves nothing, because the object can appear after it,
      and the daemon can go on with a request after the command that sent it has stopped. So
-     the daemon must be known to have nothing in flight for this run either: it has been
-     restarted since, or the check below is made twice, some minutes apart, and finds nothing
-     both times. If neither can be had, the mark stays as it is.
+     the daemon must be known to have nothing in flight for this run either, and the one way to
+     know is that it has been restarted since the worker stopped: a restart drops every request
+     it was carrying out. Checking twice proves nothing, since the wait has no bound. Without
+     a restart the mark stays as it is.
      Then establish which Docker host ran it (the worker that claimed it; with several hosts,
      look on each). There, `docker rm --force khq-run-<run id> khq-fwd-<run id>` and
      `docker network rm khq-net-<run id>`, and confirm that each of the three is removed or was
