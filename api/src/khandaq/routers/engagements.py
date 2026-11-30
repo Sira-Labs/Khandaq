@@ -22,6 +22,7 @@ from ..deps import (
     get_session,
     require_engagement_role,
 )
+from ..ledger import lock_engagement
 from ..models import (
     AuditLog,
     Engagement,
@@ -192,7 +193,13 @@ def set_scope(
     access: EngagementAccess = Depends(require_engagement_role("owner")),
 ) -> Scope:
     session, eng = access.session, access.engagement
-    existing = session.get(Scope, eng.id)
+    # Under the engagement lock, which a paced claim holds from its last look at the scope until
+    # its run is committed as running (spec 032 §6): a cap is either seen by that claim, or
+    # committed after the claim's run is on record. Never in between, where a second paced run
+    # could start beside the first under a cap neither claim saw.
+    lock_engagement(session, eng.id)
+    session.refresh(eng)  # it may have been closed while this request waited for the lock
+    existing = session.get(Scope, eng.id, populate_existing=True)
     if eng.state == "closed":
         raise HTTPException(409, "cannot change scope on a closed engagement")
     errors = scope.validate_scope(body.allow, body.deny, body.roe)
@@ -322,7 +329,7 @@ def scope_check(
         manifest = get_manifest(body.adapter)
         if manifest is None:
             raise HTTPException(422, f"unknown adapter '{body.adapter}'")
-        reason = adapter_refusal(manifest, scope_row.roe)
+        reason = adapter_refusal(manifest, scope_row.roe, body.params)
         if reason is not None:
             return ScopeCheckOut(allowed=False, reason=reason)
     return ScopeCheckOut(allowed=decision.allowed, reason=decision.reason)
