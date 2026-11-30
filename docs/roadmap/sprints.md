@@ -16,7 +16,7 @@ authorised-use invariants preserved with their tests, and — for user-facing st
 CLI transcript in the PR. Every story gets a spec in `docs/specs/` (copy `000-template.md`) before code.
 Priorities: **M** must (sprint fails without it), **S** should, **C** could.
 
-## Status (2026-10-10)
+## Status (2026-11-30)
 
 **R1 (the spine) is done; R2 (coverage) is advanced.** Specs 001–027 are implemented (sprints 1–6);
 see `TASKS.md` for the per-spec decision log and `docs/roadmap/handover.md` for a full orientation.

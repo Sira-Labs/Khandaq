@@ -31,7 +31,7 @@ audit trail, or evidence integrity, stop and raise it. This is stated in `CLAUDE
 `SECURITY.md` and ADR-0001, and it is enforced in code and in CI (scope-lock unit tests, the
 append-only audit trigger, the mapping drift test).
 
-## 2. Current state (2026-10-10)
+## 2. Current state (2026-11-30)
 
 **R1 (the spine) is complete** and **R2 (coverage) is well advanced.** An authorised engagement
 runs end to end today: sign in via OIDC → create and scope an engagement → launch a run →
