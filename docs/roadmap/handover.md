@@ -58,7 +58,7 @@ sandbox.
 | `promptfoo` | 0.118.0 | ✅ | ❌ **pending** | Sandbox-execution wrapper not completed — see §6. |
 | `mcp-scanner` | 4.8.5 | ✅ | ✅ (spec 031) | Manual e2e verified 2026-11-14 against a local scratch MCP server. |
 | `art` | 1.20.1 | ✅ (spec 033) | ✅ (spec 035) — **not yet run in a real container** | Phase 05. Registered as an offline adapter: runs on an uploaded, digest-checked `model_artifact` and `dataset` (spec 034) in a container with `--network none`; scikit-learn classifiers saved with skops, untargeted evasion attacks from a fixed table. Verified with the pinned ART through the runner's hand-over, without Docker; the first run on a Docker host is still to do. |
-| `modelscan` | 0.8.8 | ✅ (spec 036) | ❌ **pending** (spec 037) | Phase 08. Reads a model file without loading it and reports the operators that would run. Wrapper, pinned image and reports recorded from the real tool; scans pickles, NumPy array files and zip archives (PyTorch checkpoints, `.npz`). Not registered: it needs an offline run with one input. Keras and TensorFlow files are refused (their scanners need TensorFlow in the image). |
+| `modelscan` | 0.8.8 | ✅ (spec 036) | ✅ (spec 037) — **not yet run in a real container** | Phase 08. Reads a model file without loading it and reports the operators that would run. Wrapper, pinned image and reports recorded from the real tool; scans pickles, NumPy array files and zip archives (PyTorch checkpoints, `.npz`). Registered as an offline adapter that is handed the model only (`inputs: [model]`): in scope by digest, content stored, container with `--network none`. Keras and TensorFlow files are refused (their scanners need TensorFlow in the image). |
 
 garak is the reference implementation of the spec-012 contract v2. The remaining three follow the
 **same pattern** — read the run request from `KHANDAQ_RUN_REQUEST`, invoke the tool against the one
@@ -188,7 +188,7 @@ feature is off until the key is set on the api and the worker.
 
 **Further out (R2/R3 forecast):** ART on a Docker host end to end (spec 035 is done, 2026-11-23, but
 its image has not run in a real container yet); more estimators and ART's other families; supply chain
-(ModelScan runs, spec 037; then ModelAudit and the consensus of the two, and AI-BOM); guardrail-regression harness; IR/forensics trace import;
+(ModelScan on a Docker host; a console launcher for offline runs; then ModelAudit and the consensus of the two, and AI-BOM); guardrail-regression harness; IR/forensics trace import;
 findings → detections; SSO/SCIM and multi-node adapter runners for production.
 
 ## 8. Open decisions owed to the owner
