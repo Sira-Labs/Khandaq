@@ -436,13 +436,19 @@ class DockerRunner:
         rate = (request.get("params") or {}).get("rate_per_minute")
         if not self.manifest.forwarder_paced or rate is None:
             return None
-        problem = RunnerError(f"the run cannot be paced at {str(rate)[:40]!r} requests per minute")
+        # The rate is not put into the message as it came: an integer can be too long to be
+        # turned into text at all (Python limits that), and the message must not fail instead.
         if isinstance(rate, bool) or not isinstance(rate, (int, float)):
-            raise problem
+            raise RunnerError(
+                f"the run cannot be paced: rate_per_minute is a {type(rate).__name__}, not a number"
+            )
         try:
             return egress_forwarder.parse_pace(repr(float(rate)))
         except (ValueError, OverflowError) as exc:
-            raise problem from exc
+            raise RunnerError(
+                "the run cannot be paced: rate_per_minute must be above 0 and at most "
+                f"{egress_forwarder.MAX_PACE:g}"
+            ) from exc
 
     def _resolve(self, host: str, port: int) -> list[str]:
         """The resolver's answer within ``RESOLVE_SECONDS``. ``getaddrinfo`` has no deadline of

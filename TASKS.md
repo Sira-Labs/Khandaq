@@ -394,6 +394,13 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       a cap (the scope update takes none); a worker's failure and `run.cleanup_failed` are
       written only for a run still `running`, under its row lock, so recovery's ending is never
       written over; a cut-off setup stays "unsettled" even if deleting the env file fails too.
+      Runs of 2026-11-30 and 2026-12-05: the scope update takes the engagement lock a paced
+      claim holds and reloads the engagement after the wait; a cap added beside running paced
+      runs does not stop them, it holds back the next; a pace above 60000/min is refused; the
+      daemon's answer to a removal is judged unredacted; a run whose hold cannot be taken
+      fails at once; one recovery pass has a time budget of a minute and the next takes up
+      where it stopped; a cut-off setup counts as settled only by time, and the manual release
+      takes only a daemon restart as proof (both stated under "Limits").
       Not done, with the reason on the PR: the leftovers rule for offline (`art`) containers,
       which have no network and no forwarder (spec 035's code, not this spec's).
       **Owner:** review and merge the spec 032 PR. It changes how the rules of engagement's rate

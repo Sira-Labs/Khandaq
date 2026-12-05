@@ -29,7 +29,8 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
 ## Interface
 
 - **Forwarder** (`api/src/khandaq/egress_forwarder.py`): new optional flag
-  `--pace-per-minute <number>` (finite, greater than 0). Without it the forwarder behaves exactly
+  `--pace-per-minute <number>` (a usable rate, Behaviour 8: finite, greater than 0, at most
+  60000, with a finite interval). Without it the forwarder behaves exactly
   as before.
 - **Manifest flag** `forwarder_paced` (`AdapterManifest` and `adapter.yaml`, default `false`): the
   adapter talks to its target in plain request/response HTTP/1.1 (no HTTP/2, no pipelining, no
@@ -119,7 +120,9 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
      for another run beside it, so while it executes a run a retry waits for that run to end
      (another worker, if there is one, is not held up by this). Each stale run is handled in a
      transaction of its own, so a run that is left alone keeps no lock while the others are
-     cleaned up. A run that stays `running` this way is audited as `run.cleanup_failed` once,
+     cleaned up. One pass takes at most a minute plus the run it is at, then hands back to the
+     queue; the next pass takes up behind the run the last one stopped at, so a run that never
+     gets clean cannot keep the ones after it from being looked at. A run that stays `running` this way is audited as `run.cleanup_failed` once,
      not on every attempt.
    - A container run records the id of its Docker daemon (`runs.docker_daemon`, migration
      `0014_run_docker_daemon`) before the first of its objects is created. Recovery removes a
@@ -153,6 +156,8 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
      which records nothing: its containers can be anywhere, so it is treated like `unrecorded`
      and released the same way. Workers are upgraded together with the API so that this does
      not happen.
+   - If the hold cannot be taken at all (no connection to be had), nothing was started and
+     nobody else will execute the run: it is recorded as failed, with its audit entry.
    - A worker records an ending, or `run.cleanup_failed`, only for a run that is still
      `running`, decided under the run's row lock (which recovery takes too): if its hold was
      lost and recovery ended the run first, that ending and its one audit entry stand, and a
@@ -195,8 +200,10 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
      never removes the containers of a run whose worker is still inside one of those calls.
    - Leftovers are looked for whatever the deployment is configured to start now; only a
      built-in (in-process) adapter is known to leave nothing.
-8. **A paced run that cannot be paced fails.** A usable rate is a finite number above 0 whose
-   interval `60 / rate` is finite too (`1e-308` is not: no turn would ever be let through).
+8. **A paced run that cannot be paced fails.** A usable rate is a finite number above 0 and at
+   most 60000 whose interval `60 / rate` is finite too (`1e-308` is not: no turn would ever be
+   let through; above 60000 the interval is below a millisecond and, far enough above, below
+   what the clock counts). This one rule is `usable_pace`, for admission and for the forwarder.
    Admission refuses any other rate, and if the runner is asked to pace with one it raises
    before any container starts; nothing falls back to an unpaced forwarder.
 9. **Invariants.** The forwarder's destination is still the one address the worker resolved and
@@ -266,10 +273,12 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
 - [x] The runner passes `--pace-per-minute` exactly for paced runs and raises on an unusable rate.
 - [x] A second paced run of a capped engagement stays queued while the first is running and is
       claimed afterwards; a run of another engagement is claimed meanwhile.
-- [x] A real garak 0.17.0 run against the bundled demo target under a cap succeeds and the
-      forwarder lets no two requests out closer than the pace allows. What the target sees can
-      differ by network jitter (see "Limits"): the closest pair measured there was 99.6 ms at a
-      100 ms slot.
+- [x] A real garak 0.17.0 run against the bundled demo target under a cap succeeds. Measured
+      in that run were the arrivals at the target, which can differ from the forwarder's writes
+      by network jitter (see "Limits"): the closest pair there was 99.6 ms at a 100 ms slot.
+      The spacing of the forwarder's own writes was not traced in the real-tool run; it is
+      asserted by the tests (`test_requests_on_one_connection_are_written_an_interval_apart`,
+      `test_a_slow_connect_does_not_bring_two_first_requests_closer`).
 
 ## Test cases
 
@@ -307,6 +316,8 @@ Integration (`api/tests/test_worker.py`):
 `test_recovery_keeps_no_lock_on_a_run_it_leaves_alone`,
 `test_a_hold_whose_release_fails_does_not_go_back_to_the_pool`,
 `test_a_worker_that_lost_its_hold_starts_no_tool`,
+`test_a_run_whose_hold_cannot_be_taken_fails_instead_of_staying_running`,
+`test_one_recovery_pass_has_a_time_budget_and_the_next_takes_up_where_it_stopped`,
 `test_an_ending_that_recovery_wrote_is_not_written_over`,
 `test_leftovers_are_audited_once_by_worker_and_recovery_together`,
 `test_a_cap_committed_during_a_claim_holds_the_second_run_back` (`test_adapter_registry.py`),

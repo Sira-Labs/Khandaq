@@ -26,6 +26,7 @@ import contextlib
 import datetime as dt
 import json
 import logging
+import time
 from collections.abc import Callable, Iterator
 
 import khandaq_core as kc
@@ -629,7 +630,20 @@ def execute_run(session: Session, run_id: str, *, actor: User | None = None, run
     """Execute a ``running`` run and record the outcome; every failure ends in ``failed``, except
     a run whose containers could not be removed, which stays ``running`` (``_keep_running``).
     The run is held for the whole execution, so recovery leaves it alone (``_holding``)."""
-    with _holding(session, run_id) as still_held:
+    with contextlib.ExitStack() as stack:
+        try:
+            still_held = stack.enter_context(_holding(session, run_id))
+        except SQLAlchemyError as exc:
+            # The hold could not be taken (no connection, or the lock statement failed). Nothing
+            # was started. Whoever calls this owns the run, so nobody else will execute it: it
+            # fails here, audited, instead of staying `running` until recovery finds it.
+            log.error("run %s could not be held for its execution: %s", run_id, type(exc).__name__)
+            run = session.get(Run, run_id)
+            if run is None:  # pragma: no cover - the running row was committed before execution
+                raise
+            return _fail(
+                session, run.engagement_id, run_id, "the run could not be held for execution", actor
+            )
         return _execute(session, run_id, actor=actor, runner=runner, still_held=still_held)
 
 
@@ -802,12 +816,20 @@ class _ThisDaemon:
         return self._id == run.docker_daemon
 
 
+# How long one recovery pass may take before it hands back to the worker's queue (plus the run
+# it is at), and where the next pass takes up.
+RECOVERY_BUDGET = dt.timedelta(seconds=60)
+_recovery_resume_after: str | None = None
+
+
 def recover_stale_runs(
     session: Session,
     *,
     older_than: dt.timedelta,
     leftovers_removed: Callable[[Run], bool] = _leftovers_removed,
     on_this_daemon: Callable[[Run], bool | None] | None = None,
+    budget: dt.timedelta | None = RECOVERY_BUDGET,
+    clock: Callable[[], float] = time.monotonic,
 ) -> int:
     """Worker start: fail runs left ``running`` longer than any run can take (a lost worker).
 
@@ -815,14 +837,35 @@ def recover_stale_runs(
     forwarder could otherwise keep relaying beside the next paced run of the engagement. A run
     whose leftovers cannot be removed stays ``running``, which keeps holding that next run back,
     is audited once as ``run.cleanup_failed`` and is tried again at the next recovery.
+
+    One pass takes at most ``budget`` plus the run it is at: the worker does this between two
+    runs, and many stale runs whose removal is slow must not keep it from its queue. A pass that
+    ran out of time is taken up at the next one after the run it stopped at, so a run that keeps
+    failing at the front cannot keep the ones behind it from being looked at.
     """
+    global _recovery_resume_after
     cutoff = _now() - older_than
     stale = Run.state == "running", Run.started_at < cutoff
-    candidates = session.scalars(select(Run.id).where(*stale).order_by(Run.started_at)).all()
+    candidates = list(
+        session.scalars(select(Run.id).where(*stale).order_by(Run.started_at, Run.id)).all()
+    )
+    if _recovery_resume_after in candidates:
+        at = candidates.index(_recovery_resume_after) + 1
+        candidates = candidates[at:] + candidates[:at]
+    _recovery_resume_after = None
     here = on_this_daemon or _ThisDaemon()
     session.rollback()  # the list is only a hint: each run is judged again under its own lock
     failed = 0
-    for run_id in candidates:
+    deadline = None if budget is None else clock() + budget.total_seconds()
+    for position, run_id in enumerate(candidates):
+        if deadline is not None and position and clock() >= deadline:
+            _recovery_resume_after = candidates[position - 1]
+            log.warning(
+                "recovery looked at %d of %d stale runs in its time; the rest at the next pass",
+                position,
+                len(candidates),
+            )
+            break
         # One run per transaction, so a run that is left alone keeps no row lock while the
         # containers of the others are removed: its live worker can record its result at once.
         run = session.scalars(

@@ -664,7 +664,12 @@ def test_forwarder_is_not_paced_without_a_rate_or_flag():
     assert "--pace-per-minute" not in _forwarder(MANIFEST, _paced_request(60))
 
 
-@pytest.mark.parametrize("rate", [0, -1, "60", True, float("inf"), 10**400])
+@pytest.mark.parametrize(
+    "rate",
+    [0, -1, "60", True, float("inf"), 10**400, 10**5000, 60001, [60]],
+    # Named: an integer of 5000 digits cannot even be turned into text for a test id.
+    ids=["zero", "negative", "text", "bool", "inf", "1e400", "1e5000", "above-max", "list"],
+)
 def test_unusable_pace_refuses_the_run(rate):
     cli = FakeCli(CliResult(0, GOOD_OUTPUT, b""))
     runner = DockerRunner(PACED, SETTINGS, cli=cli, resolver=lambda host, port: ["203.0.113.7"])

@@ -797,13 +797,15 @@ def test_a_target_that_does_not_accept_in_time_costs_only_its_turn(monkeypatch):
             writer.write(b"ping")
             await writer.drain()
             try:
-                answers.append(await asyncio.wait_for(reader.read(100), 5))
+                # To the end of the stream: the first is dropped with nothing, the second gets
+                # its whole answer and then the target closes.
+                answers.append(await asyncio.wait_for(reader.read(), 5))
             finally:
                 writer.close()
         return answers[0], answers[1]
 
     async def scenario() -> object:
-        upstream = await _pong_server()
+        upstream = await _pong_server(exactly=len(b"ping"))
         monkeypatch.setattr(fwd.asyncio, "open_connection", first_never_opens)
         return await _paced(upstream, fwd.Pacer(6000), client)
 

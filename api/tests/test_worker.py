@@ -674,6 +674,88 @@ def test_leftovers_are_audited_once_by_worker_and_recovery_together(env):
     assert _actions(db, run["id"]).count("run.cleanup_failed") == 1
 
 
+def test_a_run_whose_hold_cannot_be_taken_fails_instead_of_staying_running(env, monkeypatch):
+    """The API commits a built-in run as `running` and executes it in the same request. If the
+    hold cannot be taken (no connection to be had), nothing was started and nobody else will
+    execute the run: it is recorded as failed, with its audit entry, instead of staying
+    `running` until recovery comes across it."""
+    from sqlalchemy.exc import OperationalError
+
+    from khandaq import runs
+
+    client, db, _ = env
+    eng_id, tid = _engagement(client, "no hold")
+    run = _queue(client, eng_id, tid)
+    _running(db, run["id"])
+
+    class NoConnection:
+        def connect(self):
+            raise OperationalError("connect", {}, Exception("too many connections"))
+
+    monkeypatch.setattr(runs, "_hold_engine", lambda session: NoConnection())
+    runner = _NeverRun()
+    with Session(db) as session:
+        after = runs.execute_run(session, run["id"], runner=runner)
+        assert after.state == "failed" and "could not be held" in after.reject_reason
+    assert runner.calls == 0
+    assert _actions(db, run["id"]).count("run.failed") == 1
+
+
+def test_one_recovery_pass_has_a_time_budget_and_the_next_takes_up_where_it_stopped(env):
+    """The worker recovers between two runs. Stale runs whose removal is slow must not keep it
+    from its queue: a pass stops when its time is up, and the next one starts behind the run the
+    last one stopped at, so a run that never gets clean cannot starve the ones after it."""
+    from khandaq import runs
+
+    client, db, _ = env
+    eng_id, tid = _engagement(client, "budget")
+    lost = [_queue(client, eng_id, tid) for _ in range(3)]
+    old = dt.datetime.now(dt.UTC) - dt.timedelta(hours=3)
+    with db.begin() as conn:  # only these three are stale, in this order
+        conn.execute(text("UPDATE runs SET state = 'failed' WHERE state = 'running'"))
+        for at, run in enumerate(lost):
+            conn.execute(
+                text(
+                    "UPDATE runs SET state = 'running', docker_daemon = 'none', "
+                    "started_at = :t WHERE id = :r"
+                ),
+                {"t": old + dt.timedelta(seconds=at), "r": run["id"]},
+            )
+    now = [0.0]
+    asked: list[str] = []
+
+    def slow_and_never_clean(run) -> bool:
+        asked.append(run.id)
+        now[0] += 40  # each removal takes 40 s of the pass's 60 s
+        return False
+
+    def one_pass() -> None:
+        with Session(db) as session:
+            runs.recover_stale_runs(
+                session,
+                older_than=dt.timedelta(hours=1),
+                leftovers_removed=slow_and_never_clean,
+                on_this_daemon=lambda run: True,
+                clock=lambda: now[0],
+            )
+
+    ids = [run["id"] for run in lost]
+    one_pass()
+    assert asked == ids[:2]  # the second began inside the budget; the third did not
+    one_pass()
+    assert asked == ids[:2] + [ids[2], ids[0]]  # taken up behind the last one, then around
+    asked.clear()
+    with Session(db) as session:  # without a budget every run is looked at
+        runs.recover_stale_runs(
+            session,
+            older_than=dt.timedelta(hours=1),
+            leftovers_removed=slow_and_never_clean,
+            on_this_daemon=lambda run: True,
+            budget=None,
+        )
+    assert sorted(asked) == sorted(ids)
+
+
 def test_a_hold_does_not_wait_for_the_callers_own_pool(env):
     """A request that creates and executes a builtin run has a connection of the request pool
     while the run is held. A hold from the same pool would be a second one: enough such requests
