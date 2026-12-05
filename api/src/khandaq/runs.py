@@ -819,7 +819,9 @@ class _ThisDaemon:
 # How long one recovery pass may take before it hands back to the worker's queue (plus the run
 # it is at), and where the next pass takes up.
 RECOVERY_BUDGET = dt.timedelta(seconds=60)
-_recovery_resume_after: str | None = None
+# The position is the run's place in the order, not its id: the run a pass stopped at may have
+# been recovered by it, and the next pass must still start behind where it was.
+_recovery_resume_after: tuple[dt.datetime, str] | None = None
 
 
 def recover_stale_runs(
@@ -846,20 +848,25 @@ def recover_stale_runs(
     global _recovery_resume_after
     cutoff = _now() - older_than
     stale = Run.state == "running", Run.started_at < cutoff
-    candidates = list(
-        session.scalars(select(Run.id).where(*stale).order_by(Run.started_at, Run.id)).all()
-    )
-    if _recovery_resume_after in candidates:
-        at = candidates.index(_recovery_resume_after) + 1
-        candidates = candidates[at:] + candidates[:at]
+    places = [
+        (started_at, run_id)
+        for run_id, started_at in session.execute(
+            select(Run.id, Run.started_at).where(*stale).order_by(Run.started_at, Run.id)
+        ).all()
+        if started_at is not None  # true of every stale run; the column itself is nullable
+    ]
+    if _recovery_resume_after is not None:
+        at = sum(1 for place in places if place <= _recovery_resume_after)
+        places = places[at:] + places[:at]
     _recovery_resume_after = None
+    candidates = [run_id for _, run_id in places]
     here = on_this_daemon or _ThisDaemon()
     session.rollback()  # the list is only a hint: each run is judged again under its own lock
     failed = 0
     deadline = None if budget is None else clock() + budget.total_seconds()
     for position, run_id in enumerate(candidates):
         if deadline is not None and position and clock() >= deadline:
-            _recovery_resume_after = candidates[position - 1]
+            _recovery_resume_after = places[position - 1]
             log.warning(
                 "recovery looked at %d of %d stale runs in its time; the rest at the next pass",
                 position,

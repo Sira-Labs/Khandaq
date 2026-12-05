@@ -756,6 +756,52 @@ def test_one_recovery_pass_has_a_time_budget_and_the_next_takes_up_where_it_stop
     assert sorted(asked) == sorted(ids)
 
 
+def test_recovery_takes_up_behind_a_run_it_recovered(env):
+    """The run a pass stopped at may be the one it got clean: it is then no longer stale, and
+    the next pass must still start behind its place instead of at the front again."""
+    from khandaq import runs
+
+    client, db, _ = env
+    eng_id, tid = _engagement(client, "budget, last one recovered")
+    lost = [_queue(client, eng_id, tid) for _ in range(4)]
+    ids = [run["id"] for run in lost]
+    old = dt.datetime.now(dt.UTC) - dt.timedelta(hours=3)
+    with db.begin() as conn:  # only these four are stale, in this order
+        conn.execute(text("UPDATE runs SET state = 'failed' WHERE state = 'running'"))
+        for at, run in enumerate(lost):
+            conn.execute(
+                text(
+                    "UPDATE runs SET state = 'running', docker_daemon = 'none', "
+                    "started_at = :t WHERE id = :r"
+                ),
+                {"t": old + dt.timedelta(seconds=at), "r": run["id"]},
+            )
+    now = [0.0]
+    asked: list[str] = []
+
+    def slow_and_only_the_second_gets_clean(run) -> bool:
+        asked.append(run.id)
+        now[0] += 40
+        return run.id == ids[1]
+
+    def one_pass() -> int:
+        with Session(db) as session:
+            return runs.recover_stale_runs(
+                session,
+                older_than=dt.timedelta(hours=1),
+                leftovers_removed=slow_and_only_the_second_gets_clean,
+                on_this_daemon=lambda run: True,
+                clock=lambda: now[0],
+            )
+
+    try:
+        assert one_pass() == 1 and asked == ids[:2]  # the second, where it stopped, is failed
+        assert one_pass() == 0
+        assert asked == ids[:2] + ids[2:4]  # behind the recovered run, not the first again
+    finally:
+        runs._recovery_resume_after = None
+
+
 def test_a_hold_does_not_wait_for_the_callers_own_pool(env):
     """A request that creates and executes a builtin run has a connection of the request pool
     while the run is held. A hold from the same pool would be a second one: enough such requests
