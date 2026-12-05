@@ -154,6 +154,33 @@ describe("Run launcher for offline adapters (spec 038)", () => {
     expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
   });
 
+  it("asks again once the content is stored", async () => {
+    const { api } = await import("../api");
+    const { focusManager } = await import("@tanstack/react-query");
+    vi.mocked(api.scopeCheck).mockResolvedValue({
+      allowed: false,
+      reason: "model: no content is stored for target tgt_empty; upload it first",
+    });
+    await open("modelscan");
+    fireEvent.change(screen.getByLabelText("target"), { target: { value: "tgt_empty" } });
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("no content is stored"));
+    expect(api.scopeCheck).toHaveBeenCalledTimes(1);
+
+    // Uploaded elsewhere (the API): the targets refresh, and the old refusal must not stay.
+    const before = await vi.mocked(api.listTargets)("eng_1");
+    vi.mocked(api.listTargets).mockResolvedValueOnce(
+      before.map((t) => (t.id === "tgt_empty" ? { ...t, has_artefact: true, artefact_bytes: 5 } : t)),
+    );
+    vi.mocked(api.scopeCheck).mockResolvedValue({ allowed: true, reason: null });
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+
+    await waitFor(() => expect(api.scopeCheck).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Run" })).toBeEnabled());
+    expect(screen.queryByRole("alert")).toBeNull();
+    focusManager.setFocused(undefined);
+  });
+
   it("treats an API that does not say as not offline", async () => {
     const { adapterInputs, targetsFor } = await import("../launcher");
     const targets = [

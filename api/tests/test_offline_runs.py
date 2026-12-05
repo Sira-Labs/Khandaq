@@ -560,6 +560,23 @@ def test_the_preflight_fits_network_adapters_to_their_targets_too(env):
     assert _preflight(client, ids, None, "model_by_location")["allowed"] is True
 
 
+def test_the_preflight_knows_the_engagement_is_not_active(env):
+    """A draft engagement starts no run, so with an adapter the pre-flight says so; the scope
+    alone (no adapter) is still answered, as it is while the scope is being written."""
+    client, _, _ = env
+    eng_id = client.post("/api/engagements", json={"name": "draft"}, headers=OWNER).json()["id"]
+    ids = {"eng": eng_id}
+    ids["model"] = _target(client, eng_id, "model_artifact", {"digest": _digest(MODEL)})
+    _upload(client, eng_id, ids["model"], MODEL)
+    scope = {"allow": {"model_artifact": [{"digest": _digest(MODEL)}]}, "deny": [], "roe": {}}
+    r = client.put(f"/api/engagements/{eng_id}/scope", json=scope, headers=OWNER)
+    assert r.status_code < 300, r.text
+    for adapter in ("modelscan", "echo"):
+        check = _same_as_the_run(client, ids, adapter)
+        assert check["allowed"] is False and "not active" in check["reason"], check
+    assert _preflight(client, ids, None)["allowed"] is True
+
+
 def test_the_preflight_writes_nothing(env):
     """It reads: no run, no audit entry, whether it allows or refuses; and any member may ask."""
     client, db, _ = env

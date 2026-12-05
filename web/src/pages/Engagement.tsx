@@ -59,7 +59,12 @@ export function Engagement({ engagementId }: { engagementId: string }) {
     ...(adapter === "garak" && probeList.length ? { probes: probeList } : {}),
   };
   const paramsKey = JSON.stringify(params);
-  const checkKey = `${adapter}|${targetId}|${paramsKey}`;
+  // Whether content is stored is part of what the answer depends on: an upload made elsewhere
+  // shows up when the targets refresh, and the refusal for missing content must not outlive it.
+  const storedKey = [targetId, needsDataset ? datasetId : ""]
+    .map((id) => (targets.data?.find((t) => t.id === id)?.has_artefact ? "1" : "0"))
+    .join("");
+  const checkKey = `${adapter}|${targetId}|${paramsKey}|${storedKey}`;
 
   // A target the adapter is not offered is cleared, so nothing is sent for a pair the API
   // refuses by type. Only once the targets are known: an empty list while loading clears nothing.
