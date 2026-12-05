@@ -221,6 +221,10 @@ export interface Adapter {
   paces_requests: boolean;
   /** True for an adapter that uses a target's stored credential (spec 028). */
   accepts_credential?: boolean;
+  /** True for an adapter that reaches no network and runs on stored content (spec 035). */
+  offline?: boolean;
+  /** The stored contents an offline adapter is handed: `model`, `dataset` (spec 037). */
+  inputs?: string[];
 }
 
 export interface Campaign {

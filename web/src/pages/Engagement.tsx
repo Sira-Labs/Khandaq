@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { api, type RunParams } from "../api";
+import { api, type Adapter, type RunParams } from "../api";
 import { CampaignsPanel } from "../components/CampaignsPanel";
 import { ReportPanel } from "../components/ReportPanel";
 import { RunsPanel } from "../components/RunsPanel";
 import { SetupPanel } from "../components/SetupPanel";
+import { adapterInputs, datasetTargets, launcherTargetLabel, targetsFor } from "../launcher";
 import { navigate } from "../router";
 
 export function Engagement({ engagementId }: { engagementId: string }) {
@@ -18,6 +19,7 @@ export function Engagement({ engagementId }: { engagementId: string }) {
 
   const [adapter, setAdapter] = useState("echo");
   const [targetId, setTargetId] = useState("");
+  const [datasetId, setDatasetId] = useState("");
   const [rate, setRate] = useState("");
   const [probes, setProbes] = useState("");
   // A pre-flight answer is only valid for the exact target + params it checked (key below).
@@ -42,15 +44,32 @@ export function Engagement({ engagementId }: { engagementId: string }) {
     .split(",")
     .map((p) => p.trim())
     .filter(Boolean);
+  // An offline adapter runs on stored content (spec 038): a model, and for some a dataset, which
+  // is a second target of the run and so part of what is checked.
+  const adapterList: Pick<Adapter, "name" | "version" | "builtin" | "offline" | "inputs">[] =
+    adapters.data ?? [{ name: "echo", version: "", builtin: true }];
+  const chosen = adapterList.find((a) => a.name === adapter);
+  const offered = targetsFor(chosen, targets.data ?? []);
+  const datasets = datasetTargets(targets.data ?? []);
+  const needsDataset = adapterInputs(chosen).includes("dataset");
+  const datasetMissing = needsDataset && !datasetId;
   const params: RunParams = {
     ...(rateValue === null || rateError ? {} : { rate_per_minute: rateValue }),
+    ...(needsDataset && datasetId ? { dataset_target_id: datasetId } : {}),
     ...(adapter === "garak" && probeList.length ? { probes: probeList } : {}),
   };
   const paramsKey = JSON.stringify(params);
   const checkKey = `${adapter}|${targetId}|${paramsKey}`;
 
+  // A target the adapter is not offered is cleared, so nothing is sent for a pair the API
+  // refuses by type. Only once the targets are known: an empty list while loading clears nothing.
+  const targetOffered = !targetId || !targets.data || offered.some((t) => t.id === targetId);
   useEffect(() => {
-    if (!targetId || rateError) {
+    if (!targetOffered) setTargetId("");
+  }, [targetOffered]);
+
+  useEffect(() => {
+    if (!targetId || rateError || datasetMissing || !targetOffered) {
       setChecked(null);
       return;
     }
@@ -67,10 +86,9 @@ export function Engagement({ engagementId }: { engagementId: string }) {
     return () => {
       active = false;
     };
-  }, [engagementId, adapter, targetId, paramsKey, checkKey, rateError]);
+  }, [engagementId, adapter, targetId, paramsKey, checkKey, rateError, datasetMissing, targetOffered]);
 
   const preflight = checked && checked.key === checkKey ? checked : null;
-  const adapterList = adapters.data ?? [{ name: "echo", version: "", builtin: true }];
 
   const run = useMutation({
     mutationFn: () => api.createRun(engagementId, adapter, targetId, params),
@@ -119,12 +137,27 @@ export function Engagement({ engagementId }: { engagementId: string }) {
             onChange={(e) => setTargetId(e.target.value)}
           >
             <option value="">select target…</option>
-            {targets.data?.map((t) => (
+            {offered.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.type}: {String((t.spec as { host?: string; url?: string }).url ?? (t.spec as { host?: string }).host ?? t.id)}
+                {launcherTargetLabel(t)}
               </option>
             ))}
           </select>
+          {needsDataset && (
+            <select
+              aria-label="dataset"
+              className="rounded border border-white/15 bg-black/30 px-2 py-1 text-sm"
+              value={datasetId}
+              onChange={(e) => setDatasetId(e.target.value)}
+            >
+              <option value="">select dataset…</option>
+              {datasets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {launcherTargetLabel(t)}
+                </option>
+              ))}
+            </select>
+          )}
           <input
             aria-label="rate per minute"
             className="w-28 rounded border border-white/15 bg-black/30 px-2 py-1 text-sm"
@@ -144,12 +177,20 @@ export function Engagement({ engagementId }: { engagementId: string }) {
           )}
           <button
             className="rounded bg-[var(--ember)] px-4 py-1.5 font-medium text-black disabled:opacity-40"
-            disabled={!targetId || !!rateError || preflight?.allowed !== true || run.isPending}
+            disabled={
+              !targetId || !!rateError || datasetMissing || preflight?.allowed !== true || run.isPending
+            }
             onClick={() => run.mutate()}
           >
             Run
           </button>
         </div>
+        {chosen?.offline && (
+          <p className="mt-2 text-sm text-[var(--muted)]">
+            {adapter} reads the stored content of the {needsDataset ? "model and the dataset" : "model"} in a
+            container without network. Nothing is sent anywhere.
+          </p>
+        )}
         {rateError && (
           <p className="mt-2 text-sm text-red-400" role="alert">
             {rateError}
