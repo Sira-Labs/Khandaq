@@ -474,6 +474,19 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       are open in the spec-032 PR); `scope.py` is untouched. The release builds the ModelScan
       image. Not done: no run on a Docker host (none in the nightly sandbox). Next in the
       sprint: a console launcher for offline runs, then ModelAudit and the consensus.
+- [x] S9-3 — spec 038 console launcher for offline runs (nightly run of 2026-12-05, UTC):
+      `GET /api/adapters` carries `offline` and `inputs`; the launcher offers an offline adapter
+      only `model_artifact` targets, asks for the dataset when the adapter is handed one and
+      labels stored-content targets with their digest and whether content is stored. Decisions:
+      the pre-flight (`scope-check` with an adapter) now also calls `runs.input_refusal`, the
+      function the run calls, so "In scope" means the run is queued; it only reads and grants
+      nothing (the run and the claim check as before; `scope.py`, `runs.py` and the audit log
+      are untouched), and a test starts the run for every pre-flight answer and compares the
+      two; a target without stored content stays selectable and the server's refusal is shown,
+      so the browser list never decides; a target the adapter is not offered is cleared rather
+      than checked; `art`'s `samples` and `attacks` keep their defaults in the console. Not
+      done: the console cannot yet add `model_artifact`/`dataset` targets or upload their
+      content (API only); that is the next story, then ModelAudit and the consensus.
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 
