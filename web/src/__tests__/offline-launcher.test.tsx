@@ -181,6 +181,26 @@ describe("Run launcher for offline adapters (spec 038)", () => {
     focusManager.setFocused(undefined);
   });
 
+  it("asks again once the engagement is activated", async () => {
+    const { api } = await import("../api");
+    const { focusManager } = await import("@tanstack/react-query");
+    const active = await vi.mocked(api.getEngagement)("eng_1");
+    vi.mocked(api.getEngagement).mockResolvedValueOnce({ ...active, state: "draft" });
+    vi.mocked(api.scopeCheck).mockResolvedValue({ allowed: false, reason: "engagement is 'draft', not active" });
+    await open("modelscan");
+    fireEvent.change(screen.getByLabelText("target"), { target: { value: "tgt_model" } });
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("not active"));
+    expect(api.scopeCheck).toHaveBeenCalledTimes(1);
+
+    vi.mocked(api.scopeCheck).mockResolvedValue({ allowed: true, reason: null });
+    focusManager.setFocused(false);
+    focusManager.setFocused(true); // the engagement is read again: now active
+
+    await waitFor(() => expect(api.scopeCheck).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Run" })).toBeEnabled());
+    focusManager.setFocused(undefined);
+  });
+
   it("treats an API that does not say as not offline", async () => {
     const { adapterInputs, targetsFor } = await import("../launcher");
     const targets = [

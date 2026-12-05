@@ -61,7 +61,8 @@ composing the request by hand.
 4. **Missing content is visible, not blocking in the browser.** A target without stored content
    can be chosen; the pre-flight's refusal ("no content is stored …") is shown and Run stays
    disabled. The server decides, not the list. When the targets refresh and the stored state of
-   the chosen model or dataset has changed, the pre-flight is asked again.
+   the chosen model or dataset has changed, or the engagement's state has, the pre-flight is
+   asked again.
 5. **An older API** (no `offline`, no `inputs`) is treated as "not offline, no inputs".
 
 ## Acceptance criteria

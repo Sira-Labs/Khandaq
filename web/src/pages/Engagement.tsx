@@ -64,7 +64,8 @@ export function Engagement({ engagementId }: { engagementId: string }) {
   const storedKey = [targetId, needsDataset ? datasetId : ""]
     .map((id) => (targets.data?.find((t) => t.id === id)?.has_artefact ? "1" : "0"))
     .join("");
-  const checkKey = `${adapter}|${targetId}|${paramsKey}|${storedKey}`;
+  // So is the engagement's state: a refusal for a draft must not outlive the activation.
+  const checkKey = `${adapter}|${targetId}|${paramsKey}|${storedKey}|${eng.data?.state ?? ""}`;
 
   // A target the adapter is not offered is cleared, so nothing is sent for a pair the API
   // refuses by type. Only once the targets are known: an empty list while loading clears nothing.
