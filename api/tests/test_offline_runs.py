@@ -567,14 +567,20 @@ def test_the_preflight_knows_the_engagement_is_not_active(env):
     eng_id = client.post("/api/engagements", json={"name": "draft"}, headers=OWNER).json()["id"]
     ids = {"eng": eng_id}
     ids["model"] = _target(client, eng_id, "model_artifact", {"digest": _digest(MODEL)})
+    ids["stranger"] = _target(client, eng_id, "model_artifact", {"digest": _digest(STRANGER)})
     _upload(client, eng_id, ids["model"], MODEL)
+    # Before any scope exists: the run's reason (the state), not the scope's.
+    assert "not active" in _same_as_the_run(client, ids, "modelscan")["reason"]
+    assert "no scope defined" in _preflight(client, ids, None)["reason"]
     scope = {"allow": {"model_artifact": [{"digest": _digest(MODEL)}]}, "deny": [], "roe": {}}
     r = client.put(f"/api/engagements/{eng_id}/scope", json=scope, headers=OWNER)
     assert r.status_code < 300, r.text
     for adapter in ("modelscan", "echo"):
         check = _same_as_the_run(client, ids, adapter)
         assert check["allowed"] is False and "not active" in check["reason"], check
+        assert "not active" in _same_as_the_run(client, ids, adapter, "stranger")["reason"]
     assert _preflight(client, ids, None)["allowed"] is True
+    assert _preflight(client, ids, None, "stranger")["allowed"] is False
 
 
 def test_the_preflight_writes_nothing(env):

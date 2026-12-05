@@ -30,9 +30,10 @@ composing the request by hand.
 
 - **`GET /api/adapters`**: each entry gains `offline` (bool) and `inputs` (list of `model`,
   `dataset`, in the manifest's order; empty for an adapter that is not offline).
-- **`POST /api/engagements/{id}/scope-check`** with `adapter`: after the scope lock (unchanged),
-  the answer is that of `runs.run_refusal`, the function `create_run` calls: `allowed: false`
-  with its reason if the run would be refused, including for an engagement that is not active.
+- **`POST /api/engagements/{id}/scope-check`** with `adapter`: the answer is that of
+  `runs.run_refusal` alone, the function `create_run` calls (the scope lock, then the adapter
+  and its inputs): `allowed: false` with the run's reason if the run would be refused, including
+  for an engagement that is not active, with or without a scope.
   Without `adapter` the route is unchanged. It writes nothing and needs no more than
   membership, as before.
 - **Console** (`web/src/pages/Engagement.tsx`, "Run a suite"):
