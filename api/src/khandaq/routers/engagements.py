@@ -32,7 +32,7 @@ from ..models import (
     TargetCredential,
     User,
 )
-from ..runs import adapter_refusal
+from ..runs import adapter_refusal, input_refusal
 from ..schemas import (
     ActivateIn,
     AuditOut,
@@ -322,7 +322,10 @@ def scope_check(
         manifest = get_manifest(body.adapter)
         if manifest is None:
             raise HTTPException(422, f"unknown adapter '{body.adapter}'")
-        reason = adapter_refusal(manifest, scope_row.roe)
+        # What the run itself would be told (spec 038): the same functions, read-only here.
+        reason = adapter_refusal(manifest, scope_row.roe) or input_refusal(
+            session, eng, target, manifest, body.params
+        )
         if reason is not None:
             return ScopeCheckOut(allowed=False, reason=reason)
     return ScopeCheckOut(allowed=decision.allowed, reason=decision.reason)

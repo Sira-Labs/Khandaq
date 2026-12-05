@@ -107,6 +107,9 @@ class AdapterOut(BaseModel):
     builtin: bool
     paces_requests: bool
     accepts_credential: bool
+    # Spec 038: an offline adapter reaches no network and is handed these stored contents.
+    offline: bool
+    inputs: list[str]
 
 
 class RunCreate(BaseModel):
