@@ -33,7 +33,7 @@ from ..models import (
     TargetCredential,
     User,
 )
-from ..runs import adapter_refusal
+from ..runs import run_refusal
 from ..schemas import (
     ActivateIn,
     AuditOut,
@@ -313,6 +313,15 @@ def scope_check(
     target = session.get(Target, body.target_id)
     if target is None or target.engagement_id != eng.id:
         raise HTTPException(404, "target not found in this engagement")
+    if body.adapter is not None:
+        # With an adapter the answer is the run's own (spec 038): the function `create_run`
+        # calls, read-only here, so the two never differ in decision or reason. It is the lock
+        # again, with the engagement's state, the adapter and its inputs.
+        manifest = get_manifest(body.adapter)
+        if manifest is None:
+            raise HTTPException(422, f"unknown adapter '{body.adapter}'")
+        reason = run_refusal(session, eng, target, manifest, body.params)
+        return ScopeCheckOut(allowed=reason is None, reason=reason)
     scope_row = session.get(Scope, eng.id)
     if scope_row is None:
         return ScopeCheckOut(allowed=False, reason="no scope defined for this engagement")
@@ -325,13 +334,6 @@ def scope_check(
         params=body.params,
         now=_now(),
     )
-    if decision.allowed and body.adapter is not None:
-        manifest = get_manifest(body.adapter)
-        if manifest is None:
-            raise HTTPException(422, f"unknown adapter '{body.adapter}'")
-        reason = adapter_refusal(manifest, scope_row.roe, body.params)
-        if reason is not None:
-            return ScopeCheckOut(allowed=False, reason=reason)
     return ScopeCheckOut(allowed=decision.allowed, reason=decision.reason)
 
 

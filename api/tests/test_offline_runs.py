@@ -477,3 +477,129 @@ def test_tampered_content_fails_a_one_input_run(env):
     assert runner.calls == []
     failed = [d for d in _audit(db, ids["eng"], "run.failed") if d["run_id"] == run["id"]]
     assert "stored content unusable" in failed[0]["error"]
+
+
+# --- spec 038: the pre-flight answers what the run would be told --------------------------------
+
+
+def _preflight(client, ids: dict, adapter: str | None, target: str = "model", **params) -> dict:
+    body: dict = {"target_id": ids[target], "params": params}
+    if adapter is not None:
+        body["adapter"] = adapter
+    r = client.post(f"/api/engagements/{ids['eng']}/scope-check", json=body, headers=OWNER)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _same_as_the_run(client, ids: dict, adapter: str, target: str = "model", **params) -> dict:
+    """The pre-flight's answer, checked against the run started with the same request: it must
+    never allow what the lock rejects, and a refusal must be the run's own."""
+    check = _preflight(client, ids, adapter, target, **params)
+    run = _run(client, ids, adapter=adapter, target=target, **params)
+    if check["allowed"]:
+        assert run["state"] == "queued", run
+    else:
+        assert run["state"] == "rejected", run
+        assert run["reject_reason"] == check["reason"]
+    return check
+
+
+@pytest.mark.parametrize(
+    ("setup", "target", "params", "reason"),
+    [
+        ({}, "model", {}, None),
+        ({}, "llm", {}, "runs on a model_artifact target, not a llm_endpoint"),
+        ({}, "model_by_location", {}, "model: the scope allows"),
+        ({"upload_model": False}, "model", {}, "model: no content is stored"),
+        ({}, "model", {"dataset_target_id": "@dataset"}, "takes no dataset"),
+        # The lock itself: a model no rule lets in, although its content is stored.
+        ({}, "stranger", {}, "allow"),
+    ],
+)
+def test_the_preflight_gives_a_one_input_run_its_refusal(env, setup, target, params, reason):
+    client, _, _ = env
+    ids = _engagement(client, f"preflight one input {target} {reason}", **setup)
+    params = {k: ids[v[1:]] if v.startswith("@") else v for k, v in params.items()}
+    check = _same_as_the_run(client, ids, "modelscan", target, **params)
+    if reason is None:
+        assert check == {"allowed": True, "reason": None}
+    else:
+        assert check["allowed"] is False and reason in check["reason"], check
+
+
+@pytest.mark.parametrize(
+    ("setup", "dataset", "reason"),
+    [
+        ({}, "dataset", None),
+        ({}, None, "dataset: 'dataset_target_id' must name a dataset target"),
+        ({}, "model", "must name a dataset target"),
+        ({}, "unlisted", "dataset: dataset"),
+        ({}, "dataset_by_location", "dataset: the scope allows"),
+        ({"upload_dataset": False}, "dataset", "dataset: no content is stored"),
+    ],
+)
+def test_the_preflight_checks_the_dataset_of_a_two_input_run(env, setup, dataset, reason):
+    client, _, _ = env
+    ids = _engagement(client, f"preflight two inputs {dataset} {reason}", **setup)
+    params = {} if dataset is None else {"dataset_target_id": ids[dataset]}
+    check = _same_as_the_run(client, ids, "art", **params)
+    if reason is None:
+        assert check == {"allowed": True, "reason": None}
+    else:
+        assert check["allowed"] is False and reason in check["reason"], check
+
+
+def test_the_preflight_fits_network_adapters_to_their_targets_too(env):
+    client, _, _ = env
+    ids = _engagement(client, "preflight fit")
+    check = _same_as_the_run(client, ids, "garak", "model")
+    assert check["allowed"] is False and "needs a network target" in check["reason"]
+    assert _same_as_the_run(client, ids, "garak", "llm")["allowed"] is True
+    # Without an adapter the route answers for the scope alone, as before.
+    assert _preflight(client, ids, None, "model")["allowed"] is True
+    assert _preflight(client, ids, None, "model_by_location")["allowed"] is True
+
+
+def test_the_preflight_knows_the_engagement_is_not_active(env):
+    """A draft engagement starts no run, so with an adapter the pre-flight says so; the scope
+    alone (no adapter) is still answered, as it is while the scope is being written."""
+    client, _, _ = env
+    eng_id = client.post("/api/engagements", json={"name": "draft"}, headers=OWNER).json()["id"]
+    ids = {"eng": eng_id}
+    ids["model"] = _target(client, eng_id, "model_artifact", {"digest": _digest(MODEL)})
+    ids["stranger"] = _target(client, eng_id, "model_artifact", {"digest": _digest(STRANGER)})
+    _upload(client, eng_id, ids["model"], MODEL)
+    # Before any scope exists: the run's reason (the state), not the scope's.
+    assert "not active" in _same_as_the_run(client, ids, "modelscan")["reason"]
+    assert "no scope defined" in _preflight(client, ids, None)["reason"]
+    scope = {"allow": {"model_artifact": [{"digest": _digest(MODEL)}]}, "deny": [], "roe": {}}
+    r = client.put(f"/api/engagements/{eng_id}/scope", json=scope, headers=OWNER)
+    assert r.status_code < 300, r.text
+    for adapter in ("modelscan", "echo"):
+        check = _same_as_the_run(client, ids, adapter)
+        assert check["allowed"] is False and "not active" in check["reason"], check
+        assert "not active" in _same_as_the_run(client, ids, adapter, "stranger")["reason"]
+    assert _preflight(client, ids, None)["allowed"] is True
+    assert _preflight(client, ids, None, "stranger")["allowed"] is False
+
+
+def test_the_preflight_writes_nothing(env):
+    """It reads: no run, no audit entry, whether it allows or refuses; and any member may ask."""
+    client, db, _ = env
+    ids = _engagement(client, "preflight reads")
+    with db.connect() as conn:
+        before = conn.execute(
+            text("SELECT count(*) FROM audit_log WHERE engagement_id = :e"), {"e": ids["eng"]}
+        ).scalar_one()
+    assert _preflight(client, ids, "modelscan")["allowed"] is True
+    assert _preflight(client, ids, "modelscan", "model_by_location")["allowed"] is False
+    assert _preflight(client, ids, "art")["allowed"] is False
+    assert _preflight(client, ids, "art", dataset_target_id=ids["dataset"])["allowed"] is True
+    with db.connect() as conn:
+        after = conn.execute(
+            text("SELECT count(*) FROM audit_log WHERE engagement_id = :e"), {"e": ids["eng"]}
+        ).scalar_one()
+        runs_made = conn.execute(
+            text("SELECT count(*) FROM runs WHERE engagement_id = :e"), {"e": ids["eng"]}
+        ).scalar_one()
+    assert after == before and runs_made == 0

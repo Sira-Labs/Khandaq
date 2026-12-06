@@ -216,6 +216,11 @@ def test_the_adapter_list(ctx):
     assert by_name["garak"]["accepts_credential"] is True
     assert by_name["echo"]["accepts_credential"] is False
     assert by_name["garak"]["version"] == "0.17.0"
+    # Spec 038: which adapters are offline, and the stored contents each is handed.
+    assert (by_name["art"]["offline"], by_name["art"]["inputs"]) == (True, ["model", "dataset"])
+    assert (by_name["modelscan"]["offline"], by_name["modelscan"]["inputs"]) == (True, ["model"])
+    for name in ("echo", "garak", "mcp-scanner"):
+        assert (by_name[name]["offline"], by_name[name]["inputs"]) == (False, [])
 
 
 @needs_db

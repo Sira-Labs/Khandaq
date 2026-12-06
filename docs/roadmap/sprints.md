@@ -16,7 +16,7 @@ authorised-use invariants preserved with their tests, and — for user-facing st
 CLI transcript in the PR. Every story gets a spec in `docs/specs/` (copy `000-template.md`) before code.
 Priorities: **M** must (sprint fails without it), **S** should, **C** could.
 
-## Status (2026-11-30)
+## Status (2026-12-05)
 
 **R1 (the spine) is done; R2 (coverage) is advanced.** Specs 001–027 are implemented (sprints 1–6);
 see `TASKS.md` for the per-spec decision log and `docs/roadmap/handover.md` for a full orientation.
@@ -36,7 +36,9 @@ that content in a sandbox without any network (spec 035); the image has not yet 
 container (no Docker in the nightly sandbox). Sprint 9 has begun: `modelscan` has its adapter
 (spec 036: wrapper, pinned image, reports recorded from the real tool) and is registered: an
 offline adapter declares the stored contents it is handed, and `modelscan` runs on the model
-alone (spec 037). Like `art`, its image has not yet been run in a real container.
+alone (spec 037). Like `art`, its image has not yet been run in a real container. Both can be
+started from the console: the launcher offers an offline adapter its model targets and asks for
+the dataset, and the pre-flight gives the run's own refusals (spec 038).
 
 ## R1 — the spine
 
@@ -95,7 +97,7 @@ to CapRover staging.
 | 6 | Cisco mcp-scanner adapter (phase 07) + agent target type; console setup; garak runs in the sandbox | 025–027 (done; the scope lock already had the `mcp_server` and `agent` types) |
 | 7 | Per-run target credentials (028, done); then finish adapter execution: PyRIT, promptfoo, mcp-scanner run their real tools in the spec-012 sandbox (spec-027 pattern) | 028, 031 (done); 029, 030 (blocked for the owner) |
 | 8 | A pacing forwarder for garak (lets capped engagements run it); ART adapter (phase 05) + model_artifact/dataset target types | 032 (implemented, PR awaits sign-off); 033–035 done (034: artefact intake; 035: ART runs on the content, offline) |
-| 9 | Supply chain: ModelAudit/ModelScan consensus + AI-BOM (phase 08); guardrail-regression harness (phase 09) | 036 (ModelScan adapter, done); 037 (ModelScan runs: offline runs with one input, done); then a console launcher for offline runs, ModelAudit and the consensus, AI-BOM, the guardrail harness |
+| 9 | Supply chain: ModelAudit/ModelScan consensus + AI-BOM (phase 08); guardrail-regression harness (phase 09) | 036 (ModelScan adapter, done); 037 (ModelScan runs: offline runs with one input, done); 038 (console launcher for offline runs, done); then stored-content targets and upload in the console, ModelAudit and the consensus, AI-BOM, the guardrail harness |
 
 (Forecast numbers shifted by one on 2026-10-03: spec 012 closes R1's execution gap; and by one
 again the same day: spec 013 wires the pinned ledger root into report re-verification, spec 014

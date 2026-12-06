@@ -31,7 +31,7 @@ audit trail, or evidence integrity, stop and raise it. This is stated in `CLAUDE
 `SECURITY.md` and ADR-0001, and it is enforced in code and in CI (scope-lock unit tests, the
 append-only audit trigger, the mapping drift test).
 
-## 2. Current state (2026-11-30)
+## 2. Current state (2026-12-05)
 
 **R1 (the spine) is complete** and **R2 (coverage) is well advanced.** An authorised engagement
 runs end to end today: sign in via OIDC → create and scope an engagement → launch a run →
@@ -188,7 +188,7 @@ feature is off until the key is set on the api and the worker.
 
 **Further out (R2/R3 forecast):** ART on a Docker host end to end (spec 035 is done, 2026-11-23, but
 its image has not run in a real container yet); more estimators and ART's other families; supply chain
-(ModelScan on a Docker host; a console launcher for offline runs; then ModelAudit and the consensus of the two, and AI-BOM); guardrail-regression harness; IR/forensics trace import;
+(ModelScan on a Docker host; stored-content targets and their upload in the console, the launcher for offline runs being done in spec 038; then ModelAudit and the consensus of the two, and AI-BOM); guardrail-regression harness; IR/forensics trace import;
 findings → detections; SSO/SCIM and multi-node adapter runners for production.
 
 ## 8. Open decisions owed to the owner
