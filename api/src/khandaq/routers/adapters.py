@@ -26,6 +26,8 @@ def list_adapters(_user: User = Depends(current_user)) -> list[AdapterOut]:
             builtin=m.builtin,
             paces_requests=m.paces_requests,
             accepts_credential=m.accepts_credential,
+            offline=m.offline,
+            inputs=list(m.inputs),
         )
         for m in all_manifests()
     ]
