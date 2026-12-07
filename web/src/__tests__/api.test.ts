@@ -32,6 +32,36 @@ describe("api client", () => {
   const sentHeaders = (call: number) =>
     (fetchMock.mock.calls[call][1] as RequestInit).headers as Record<string, string>;
 
+  it("uploadArtefact sends the bytes as an octet stream with the CSRF token", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
+    fetchMock.mockResolvedValueOnce(
+      json(201, { target_id: "tgt_1", sha256: `sha256:${"ab".repeat(32)}`, bytes: 4, stored_at: "2026-12-07T23:00:00Z" }),
+    );
+    const { api } = await import("../api");
+    await api.me();
+    const content = new Blob([new Uint8Array([1, 2, 3, 4])]);
+    const stored = await api.uploadArtefact("eng_1", "tgt_1", content);
+
+    expect(stored.bytes).toBe(4);
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("/api/engagements/eng_1/targets/tgt_1/artefact");
+    expect(init.method).toBe("PUT");
+    expect(init.body).toBe(content); // the bytes themselves, not JSON
+    // Nothing is claimed about the content: the API hashes it and compares (spec 034).
+    expect(sentHeaders(1)).toEqual({ "Content-Type": "application/octet-stream", "X-Khandaq-CSRF": "csrf-123" });
+  });
+
+  it("uploadArtefact reports the API's refusal", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
+    fetchMock.mockResolvedValueOnce(json(413, { detail: "the upload exceeds 67108864 bytes" }));
+    const { api } = await import("../api");
+    await api.me();
+    await expect(api.uploadArtefact("eng_1", "tgt_1", new Blob(["x"]))).rejects.toMatchObject({
+      status: 413,
+      message: "the upload exceeds 67108864 bytes",
+    });
+  });
+
   it("sends the session's CSRF token on mutations, never on reads", async () => {
     const { api } = await import("../api");
     fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));

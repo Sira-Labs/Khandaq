@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api, type Engagement, type ScopeIn, type Target, type TargetType } from "../api";
+import { isStoredContent, launcherTargetLabel } from "../launcher";
+import { TargetArtefact } from "./TargetArtefact";
 import { TargetCredential } from "./TargetCredential";
 
 // Engagement setup in the console (spec 026): targets, a scope generated from them, activation.
@@ -12,7 +14,18 @@ const TYPES: { value: TargetType; label: string }[] = [
   { value: "llm_endpoint", label: "LLM endpoint" },
   { value: "agent", label: "Agent" },
   { value: "mcp_server", label: "MCP server" },
+  { value: "model_artifact", label: "Model file" },
+  { value: "dataset", label: "Dataset" },
 ];
+
+const STORED_CONTENT: ReadonlySet<TargetType> = new Set(["model_artifact", "dataset"]);
+
+/** A SHA-256 digest as the API wants it (`sha256:` + 64 lower-case hex), or null (spec 039). The
+ * digest comes from the authorisation and is typed; it is never derived from a chosen file. */
+export function normaliseDigest(value: string): string | null {
+  const hex = value.trim().toLowerCase().replace(/^sha256:/, "");
+  return /^[0-9a-f]{64}$/.test(hex) ? `sha256:${hex}` : null;
+}
 
 function isHttpUrl(value: string): boolean {
   try {
@@ -24,9 +37,22 @@ function isHttpUrl(value: string): boolean {
 }
 
 /** The allow rule that authorises one target: host, path and model for an endpoint or agent, the
- * exact URL for an MCP server. Returns null for a target this form cannot describe. */
+ * exact URL for an MCP server, the digest for stored content (never its location: a rule by
+ * location alone would let any content in under that name). Returns null for a target this form
+ * cannot describe. */
 function allowRule(t: Target): Record<string, unknown> | null {
-  const spec = t.spec as { url?: string; base_url?: string; host?: string; model?: string; models?: string[] };
+  const spec = t.spec as {
+    url?: string;
+    base_url?: string;
+    host?: string;
+    model?: string;
+    models?: string[];
+    digest?: unknown;
+  };
+  if (isStoredContent(t)) {
+    const digest = typeof spec.digest === "string" ? normaliseDigest(spec.digest) : null;
+    return digest ? { digest } : null;
+  }
   if (t.type === "mcp_server") return typeof spec.url === "string" ? { url: spec.url } : null;
   if (t.type !== "llm_endpoint" && t.type !== "agent") return null;
   const url = spec.url ?? spec.base_url;
@@ -57,6 +83,7 @@ export function scopeFromTargets(targets: Target[], ratePerMinute: number | null
 }
 
 function targetLabel(t: Target): string {
+  if (isStoredContent(t)) return launcherTargetLabel(t);
   const spec = t.spec as { url?: string; host?: string; model?: string };
   return `${t.type}: ${spec.url ?? spec.host ?? t.id}${spec.model ? ` (${spec.model})` : ""}`;
 }
@@ -75,10 +102,17 @@ export function SetupPanel({ engagement }: { engagement: Engagement }) {
   const [type, setType] = useState<TargetType>("llm_endpoint");
   const [url, setUrl] = useState("");
   const [model, setModel] = useState("");
+  const [digest, setDigest] = useState("");
+  const [location, setLocation] = useState("");
   const [rate, setRate] = useState("");
   const [reference, setReference] = useState("");
 
   const urlError = url.trim() && !isHttpUrl(url.trim()) ? "Enter an absolute URL, e.g. https://gw.example.org/v1/chat" : null;
+  const storedContent = STORED_CONTENT.has(type);
+  const digestValue = normaliseDigest(digest);
+  const digestError =
+    digest.trim() && !digestValue ? "Enter a SHA-256 digest: sha256: followed by 64 hex characters." : null;
+  const canAdd = storedContent ? !!digestValue : !!url.trim() && !urlError;
   const rateValue = rate.trim() === "" ? null : Number(rate);
   const rateError =
     rateValue !== null && !(Number.isSafeInteger(rateValue) && rateValue > 0)
@@ -94,6 +128,11 @@ export function SetupPanel({ engagement }: { engagement: Engagement }) {
 
   const addTarget = useMutation({
     mutationFn: () => {
+      if (storedContent) {
+        const spec: Record<string, unknown> = { digest: digestValue };
+        if (location.trim()) spec.location = location.trim();
+        return api.addTarget(id, type, spec);
+      }
       const spec: Record<string, unknown> = { url: url.trim() };
       if (type !== "mcp_server" && model.trim()) spec.model = model.trim();
       return api.addTarget(id, type, spec);
@@ -101,6 +140,8 @@ export function SetupPanel({ engagement }: { engagement: Engagement }) {
     onSuccess: () => {
       setUrl("");
       setModel("");
+      setDigest("");
+      setLocation("");
       qc.invalidateQueries({ queryKey: ["targets", id] });
     },
   });
@@ -131,11 +172,11 @@ export function SetupPanel({ engagement }: { engagement: Engagement }) {
             <li key={t.id}>
               {targetLabel(t)}
               {/* A closed engagement holds no credentials (spec 028), so there is nothing to edit. */}
-              <TargetCredential
-                engagementId={id}
-                target={t}
-                canEdit={isOwner && engagement.state === "active"}
-              />
+              {isStoredContent(t) ? (
+                <TargetArtefact engagementId={id} target={t} canEdit={isOwner && engagement.state === "active"} />
+              ) : (
+                <TargetCredential engagementId={id} target={t} canEdit={isOwner && engagement.state === "active"} />
+              )}
             </li>
           ))}
         </ul>
@@ -158,6 +199,17 @@ export function SetupPanel({ engagement }: { engagement: Engagement }) {
         <p className="text-sm text-[var(--muted)]">
           Only the engagement owner can set up targets, scope and activation.
         </p>
+        {/* Read-only: a member sees the targets and whether content is stored (spec 039). */}
+        {list.length > 0 && (
+          <ul className="mt-2 space-y-1 text-sm" aria-label="targets">
+            {list.map((t) => (
+              <li key={t.id}>
+                {targetLabel(t)}
+                {isStoredContent(t) && <TargetArtefact engagementId={id} target={t} canEdit={false} />}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     );
   }
@@ -181,7 +233,11 @@ export function SetupPanel({ engagement }: { engagement: Engagement }) {
             {list.map((t) => (
               <li key={t.id}>
                 {targetLabel(t)}
-                <TargetCredential engagementId={id} target={t} canEdit={isOwner} />
+                {isStoredContent(t) ? (
+                  <TargetArtefact engagementId={id} target={t} canEdit={isOwner} />
+                ) : (
+                  <TargetCredential engagementId={id} target={t} canEdit={isOwner} />
+                )}
               </li>
             ))}
           </ul>
@@ -190,7 +246,7 @@ export function SetupPanel({ engagement }: { engagement: Engagement }) {
           className="flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (url.trim() && !urlError) addTarget.mutate();
+            if (canAdd) addTarget.mutate();
           }}
         >
           <select aria-label="target type" className={input} value={type} onChange={(e) => setType(e.target.value as TargetType)}>
@@ -200,14 +256,34 @@ export function SetupPanel({ engagement }: { engagement: Engagement }) {
               </option>
             ))}
           </select>
-          <input
-            aria-label="target URL"
-            className={`${input} min-w-0 flex-1`}
-            placeholder="https://gw.example.org/v1/chat/completions"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-          />
-          {type !== "mcp_server" && (
+          {storedContent ? (
+            <>
+              <input
+                aria-label="content digest"
+                className={`${input} min-w-0 flex-1 font-mono`}
+                spellCheck={false}
+                placeholder="sha256:… (from the statement of work)"
+                value={digest}
+                onChange={(e) => setDigest(e.target.value)}
+              />
+              <input
+                aria-label="location"
+                className={`${input} w-56`}
+                placeholder="location (optional, never fetched)"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+              />
+            </>
+          ) : (
+            <input
+              aria-label="target URL"
+              className={`${input} min-w-0 flex-1`}
+              placeholder="https://gw.example.org/v1/chat/completions"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+          )}
+          {!storedContent && type !== "mcp_server" && (
             <input
               aria-label="model"
               className={`${input} w-40`}
@@ -216,11 +292,12 @@ export function SetupPanel({ engagement }: { engagement: Engagement }) {
               onChange={(e) => setModel(e.target.value)}
             />
           )}
-          <button className={primary} disabled={!url.trim() || !!urlError || addTarget.isPending}>
+          <button className={primary} disabled={!canAdd || addTarget.isPending}>
             Add target
           </button>
         </form>
-        {urlError && <p className="text-sm text-red-400">{urlError}</p>}
+        {!storedContent && urlError && <p className="text-sm text-red-400">{urlError}</p>}
+        {storedContent && digestError && <p className="text-sm text-red-400">{digestError}</p>}
         {addTarget.error && (
           <p className="text-sm text-red-400" role="alert">
             Could not add the target: {addTarget.error.message}
