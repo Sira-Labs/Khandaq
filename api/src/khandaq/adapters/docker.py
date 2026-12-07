@@ -601,10 +601,15 @@ class DockerRunner:
         fd, env_file = tempfile.mkstemp(prefix="khq-env-", text=True)  # created 0600
         removed = True
         unsettled = False
+        # Whether a command of this run was handed to Docker at all. Before that nothing of the
+        # run can exist there, so a removal that fails (the daemon is away) says nothing about
+        # leftovers, and the run fails in the ordinary way instead of holding the next one back.
+        submitted = False
         try:
             try:
                 with os.fdopen(fd, "w") as f:
                     f.write(line)
+                submitted = True
                 self._ok(
                     ["network", "create", "--internal", *labels, network],
                     "create the network",
@@ -639,7 +644,8 @@ class DockerRunner:
                 finally:
                     # Even if the env file could not be deleted: whether the run's containers
                     # are gone decides what may be recorded about the run.
-                    removed = _remove(self.cli, run_id, credential)
+                    if submitted:
+                        removed = _remove(self.cli, run_id, credential)
         except Exception as exc:
             if unsettled:
                 # A setup command was cut off at its time limit. The daemon may complete it

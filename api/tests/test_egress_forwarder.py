@@ -186,6 +186,36 @@ def test_pacer_keeps_the_interval_after_a_stall():
     assert all(b - a >= 1.0 for a, b in zip(released, released[1:], strict=False)), released
 
 
+def test_waiters_that_sleep_at_the_same_time_are_still_let_through_apart():
+    """The tests above never have two waiters asleep at once: their fake sleep does not yield.
+    Here it does, so every waiter is started before the first one wakes. A pacer that slept
+    outside its lock would have them all sleep towards the same slot and go together."""
+
+    class Yielding(_FakeTime):
+        async def sleep(self, seconds: float) -> None:
+            self.slept.append(seconds)
+            for _ in range(5):  # let every other waiter run up to its own wait
+                await asyncio.sleep(0)
+            self.now += seconds + 0.25  # and wake a little late
+
+    time = Yielding()
+    pacer = fwd.Pacer(60, clock=time.clock, sleep=time.sleep)
+    released: list[float] = []
+
+    async def turn() -> None:
+        await pacer.wait_turn()
+        released.append(time.now)
+
+    async def scenario() -> None:
+        await pacer.wait_turn()  # a slot is taken: every waiter below has a deadline to wait for
+        await asyncio.gather(*(turn() for _ in range(4)))
+
+    asyncio.run(scenario())
+    assert len(released) == 4
+    assert all(b - a >= 1.0 for a, b in zip(released, released[1:], strict=False)), released
+    assert len(time.slept) == 4  # each waited for a slot of its own
+
+
 def test_pacer_wakes_early_and_still_waits_out_the_slot():
     class Early(_FakeTime):
         async def sleep(self, seconds: float) -> None:

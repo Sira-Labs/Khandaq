@@ -223,7 +223,10 @@ with `rate_per_minute: 60` and the run goes through, slower, without exceeding w
   one that only closed its write side and still waits for the answer, and it decides for the
   first: under a low cap, requests nobody waits for would otherwise take the slots of the retries
   behind them. A client that half-closes before its answer gets none through a paced forwarder.
-  The HTTP clients of the adapters that are paced (garak) do not do that.
+  The HTTP clients of the adapters that are paced (garak) do not do that. The close is seen
+  once everything the client sent has been read: a client that gives up while a part of its
+  request is still unread is noticed only after that part, so such a request can still be sent
+  in its slot. It takes one slot nobody waits for; the cap is not exceeded.
 - The guarantee rests on the adapter speaking HTTP/1.1 without pipelining or a protocol upgrade.
   The ALPN and preface tripwires catch a tool that starts to offer HTTP/2; pipelining inside TLS
   cannot be seen by anyone but the endpoints. `forwarder_paced` is therefore set per adapter,

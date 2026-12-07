@@ -553,10 +553,15 @@ def test_what_changed_while_the_claim_waited_for_the_lock_is_decided_again(ctx, 
 
 @needs_db
 def test_a_cap_committed_during_a_claim_holds_the_second_run_back(ctx, monkeypatch):
-    """The scope update takes no lock. Two claims that both read "no cap" must still not start
-    two paced runs once a cap is in force: a paced claim takes the engagement lock whatever it
-    read, and decides under it. Here the first claim is in flight (lock held, run not yet
-    committed as running) and a cap is committed meanwhile; the second waits, then is held back."""
+    """Two claims that both read "no cap" must still not start two paced runs once a cap is in
+    force: a paced claim takes the engagement lock whatever it read, and decides under it. Here
+    the first claim is in flight (lock held, run not yet committed as running) and a cap is
+    committed meanwhile; the second waits, then is held back.
+
+    The cap is written straight into the table, past the scope route: the route itself takes
+    the engagement lock and could not commit at this moment (the test below shows that). The
+    direct write stands for any cap the claim did not see, so the claim's own lock is what is
+    tested here, not an ordering the route allows."""
     import threading
 
     from sqlalchemy import false

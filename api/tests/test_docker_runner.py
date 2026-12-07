@@ -623,6 +623,8 @@ def test_the_containers_are_removed_even_if_the_env_file_cannot_be_deleted(monke
     real_unlink = os.unlink
 
     def unlink(path):
+        if "khq-env-" not in os.path.basename(path):
+            return real_unlink(path)  # only the runner's env file: `tempfile` unlinks its probes
         real_unlink(path)  # the file does go; the call still reports an error
         raise OSError("read-only file system")
 
@@ -631,6 +633,28 @@ def test_the_containers_are_removed_even_if_the_env_file_cannot_be_deleted(monke
     with pytest.raises(LeftoversError if rm_fails else OSError):
         _runner(cli).run(_request())
     assert cli.cleaned_up()  # all three removals were tried
+
+
+def test_a_run_that_never_reached_docker_leaves_nothing_to_remove(monkeypatch):
+    """The env file could not be written, so no command of the run was handed to Docker. Even
+    with a daemon that cannot remove anything, that is an ordinary failure: nothing of the run
+    can be there, and the engagement's next paced run must not be held back for it."""
+    from khandaq.adapters import docker
+
+    class Cli(FakeCli):
+        def __call__(self, args, *, timeout=None, stdout_limit=None):
+            self.calls.append(list(args))
+            return CliResult(1, b"", b"cannot connect to the Docker daemon")
+
+    def no_space(fd, mode):
+        os.close(fd)
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(docker.os, "fdopen", no_space)
+    cli = Cli(CliResult(0, GOOD_OUTPUT, b""))
+    with pytest.raises(OSError, match="no space left"):
+        _runner(cli).run(_request())
+    assert cli.calls == []  # nothing was started, so nothing is asked of the daemon
 
 
 # --- pacing (spec 032) ----------------------------------------------------------------------------
@@ -741,7 +765,8 @@ def test_a_setup_command_that_did_not_return_leaves_the_run_unsettled():
 
     def unlink_fails(path):
         os.remove(path)
-        raise OSError("read-only file system")
+        if "khq-env-" in os.path.basename(path):  # only the runner's env file
+            raise OSError("read-only file system")
 
     cli = CutOff(CliResult(0, GOOD_OUTPUT, b""))
     with pytest.MonkeyPatch.context() as patch:
