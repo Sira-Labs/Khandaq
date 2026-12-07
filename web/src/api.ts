@@ -46,8 +46,8 @@ export function loginUrl(next: string, method: SignInMethod = "google"): string 
   return `/api/auth/login?method=${method}&next=${encodeURIComponent(safeNext)}`;
 }
 
-function headersFor(method: string): Record<string, string> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+function headersFor(method: string, contentType = "application/json"): Record<string, string> {
+  const headers: Record<string, string> = { "Content-Type": contentType };
   const dev = getDevUser();
   if (devMode && dev) headers["X-Khandaq-Dev-User"] = dev;
   if (!SAFE_METHODS.has(method) && csrfToken) headers[CSRF_HEADER] = csrfToken;
@@ -75,6 +75,18 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (!res.ok) throw await errorFrom(res);
   const ct = res.headers.get("content-type") ?? "";
   return (ct.includes("application/json") ? await res.json() : undefined) as T;
+}
+
+/** Send raw bytes (spec 039): the body is the content itself, with nothing claimed about it. */
+async function sendBytes<T>(method: string, path: string, content: Blob): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: headersFor(method, "application/octet-stream"),
+    credentials: "same-origin",
+    body: content,
+  });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()) as T;
 }
 
 /** A file the API serves for saving (evidence, report exports): bytes plus the server's name. */
@@ -145,6 +157,14 @@ export interface Target {
   artefact_bytes?: number | null;
 }
 
+/** What storing a target's content returns (spec 034): its digest and size, never the bytes. */
+export interface ArtefactStatus {
+  target_id: string;
+  sha256: string;
+  bytes: number;
+  stored_at: string;
+}
+
 /** What setting a target credential returns (spec 028): its status, never the value. */
 export interface CredentialStatus {
   has_credential: boolean;
@@ -168,7 +188,7 @@ export interface ScopeIn {
   roe: Record<string, unknown>;
 }
 
-export type TargetType = "llm_endpoint" | "agent" | "mcp_server";
+export type TargetType = "llm_endpoint" | "agent" | "mcp_server" | "model_artifact" | "dataset";
 
 export interface Finding {
   id: string;
@@ -357,6 +377,9 @@ export const api = {
   /** Owner only (spec 028). Write-only: the API stores the key encrypted and never returns it. */
   setCredential: (id: string, targetId: string, value: string) =>
     request<CredentialStatus>("PUT", `/engagements/${id}/targets/${targetId}/credential`, { value }),
+  /** Owner only (spec 034). The API stores the bytes only if they are what the digest names. */
+  uploadArtefact: (id: string, targetId: string, content: Blob) =>
+    sendBytes<ArtefactStatus>("PUT", `/engagements/${id}/targets/${targetId}/artefact`, content),
   clearCredential: (id: string, targetId: string) =>
     request<void>("DELETE", `/engagements/${id}/targets/${targetId}/credential`),
   /** Owner only; validated and audited by the API (spec 002). */

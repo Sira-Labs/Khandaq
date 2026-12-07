@@ -565,6 +565,18 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       than checked; `art`'s `samples` and `attacks` keep their defaults in the console. Not
       done: the console cannot yet add `model_artifact`/`dataset` targets or upload their
       content (API only); that is the next story, then ModelAudit and the consensus.
+- [x] S9-4 — spec 039 stored-content targets and their upload in the console (nightly run of
+      2026-12-07, UTC): the setup form adds `model_artifact` and `dataset` targets by digest,
+      the proposed scope allows them by that digest, and the owner uploads the content from
+      the target list. Web only; no API change. Decisions: the digest is typed from the
+      statement of work and never computed from the chosen file, so the file is checked
+      against the authorisation and not the other way round; the proposed scope names the
+      digest and never the location (a rule by location alone lets any content in, and an
+      offline run needs the digest rule anyway); the upload sends the bytes unchanged and
+      claims nothing about them, every decision stays with the spec-034 route; no upload
+      control once content is stored (write-once), for a non-owner or in a closed engagement;
+      the file is read from a ref and the field is cleared after every answer, as for
+      credentials. Next in the sprint: ModelAudit and the consensus of the two scanners.
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 
@@ -581,6 +593,11 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
 - 2026-11-16: merged Dependabot #80 (docker/build-push-action 7), #81 (python-minor group) and
   #82 (npm-minor group); vite 8.3.8 and jsdom 31 taken on one branch (Dependabot #83 and #84
   closed; both rewrite the lockfile). No source change was needed for vite 8.
+- 2026-12-07: merged Dependabot #102 (sha2 0.11.3), #103 (npm-minor group: vite 8.4.1,
+  plugin-react 6.3.1), #104 (python-minor group: fastapi 0.165.1, pydantic-settings 2.16.4,
+  boto3 1.44.18) and #105 (cryptography 51.0.0, a major: only `evidence_crypto.py` uses it, CI
+  was green on 3.12 and 3.15, and the bump merged onto the three others passed the 603 api
+  tests locally before the merge, because the rebase request could not be sent).
 - [x] Python 3.15 base image for the api (Dependabot #72, 3.12-slim → 3.15-slim), 2026-11-18:
       taken on one branch with PyO3 0.26 → 0.30 (the `khandaq-core` wheel did not build on 3.15
       with 0.26; 0.30 needed no code change) and the CI jobs that test the api, the bindings and
