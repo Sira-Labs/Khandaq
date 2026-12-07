@@ -148,7 +148,8 @@ describe("uploading a target's content (spec 039)", () => {
     expect(screen.getByTestId("artefact-status-tgt_m")).toHaveTextContent("2.0 KiB");
     expect(screen.queryByRole("button", { name: "Upload content" })).toBeNull(); // write-once
     // The file is not kept by the page's caches.
-    expect(JSON.stringify(qc.getMutationCache().getAll().map((m) => m.state.variables))).not.toContain("classifier");
+    // (A File does not serialise, so the variables are checked themselves, not their JSON.)
+    for (const m of qc.getMutationCache().getAll()) expect(m.state.variables).toBeUndefined();
   });
 
   it("shows why the API refused the content and forgets the file", async () => {
