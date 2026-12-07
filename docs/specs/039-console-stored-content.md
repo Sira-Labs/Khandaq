@@ -61,9 +61,11 @@ console or composing an upload by hand.
    closed engagement or wrong kind of target, `403`, `429`), and nothing changes.
 4. **Write-once is visible.** Once content is stored there is no upload control for the target:
    the content of a target cannot be replaced (spec 034). A member who is not the owner sees the
-   state and no control.
+   targets and the state and no control, in a draft engagement too.
 5. **The file is not kept.** The chosen file is held by the file field until it is sent and the
    field is cleared whatever the API answers; it is not put into the query or mutation cache.
+   While a file is being sent no other can be chosen, and choosing a file after a refusal
+   removes the refusal, which was about the previous file.
 6. **Invariant.** Nothing in this spec lets content reach a run that the API would not have
    stored and the scope lock would not have allowed: the console only calls the existing routes.
 
@@ -86,8 +88,10 @@ Unit (`web/src/__tests__/stored-content.test.tsx`): `adds a model file by its di
 `normalises a bare or upper-case digest`, `refuses a value that is not a SHA-256 digest`,
 `proposes a scope that names the digest and never the location`, `shows whether content is
 stored`, `uploads the chosen file and shows it as stored`, `shows why the API refused the
-content and forgets the file`, `offers no upload once content is stored, to a non-owner or in a
-closed engagement`.
+content and forgets the file`, `takes no other file while one is being sent, and drops a refusal
+when the file changes`, `shows a member the targets of a draft and whether content is stored,
+without controls`, `offers no upload once content is stored, to a non-owner or in a closed
+engagement`.
 Unit (`web/src/__tests__/api.test.ts`): `uploadArtefact sends the bytes as an octet stream with
 the CSRF token`, `uploadArtefact reports the API's refusal`.
 Security: the scope test asserts no rule carries `location`; the upload test asserts the request

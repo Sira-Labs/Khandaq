@@ -166,6 +166,37 @@ describe("uploading a target's content (spec 039)", () => {
     expect(screen.getByText(/\(no content stored\)/)).toBeInTheDocument();
   });
 
+  it("takes no other file while one is being sent, and drops a refusal when the file changes", async () => {
+    api.listTargets.mockResolvedValue([MODEL]);
+    let refuse: (e: Error) => void = () => {};
+    api.uploadArtefact.mockImplementationOnce(() => new Promise((_ok, no) => (refuse = no)));
+    show(DRAFT);
+    const upload = await screen.findByRole("button", { name: "Upload content" });
+    const field = choose(FILE);
+    fireEvent.click(upload);
+    await waitFor(() => expect(field).toBeDisabled()); // in flight: the file cannot be swapped
+    expect(screen.getByRole("button", { name: "Uploading…" })).toBeDisabled();
+
+    refuse(new ApiError(422, "the content's digest is not the one this target declares"));
+    await screen.findByRole("alert");
+    expect(field).toBeEnabled();
+    choose(new File([new Uint8Array([9])], "corrected.onnx"));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull()); // that refusal was the old file's
+    expect(screen.getByRole("button", { name: "Upload content" })).toBeEnabled();
+  });
+
+  it("shows a member the targets of a draft and whether content is stored, without controls", async () => {
+    api.me.mockResolvedValue(OTHER);
+    api.listTargets.mockResolvedValue([MODEL, { ...STORED, id: "tgt_s" }]);
+    show(DRAFT);
+    await screen.findByText(/Only the engagement owner/);
+    expect(screen.getByText(/\(no content stored\)/)).toBeInTheDocument();
+    expect(screen.getByText(/\(content stored\)/)).toBeInTheDocument();
+    expect(screen.getByTestId("artefact-status-tgt_s")).toHaveTextContent("2.0 KiB");
+    expect(screen.queryByLabelText("content of tgt_m")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add target" })).toBeNull();
+  });
+
   it("offers no upload once content is stored, to a non-owner or in a closed engagement", async () => {
     api.listTargets.mockResolvedValue([STORED]);
     const stored = show(ACTIVE);

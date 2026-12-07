@@ -199,6 +199,17 @@ export function SetupPanel({ engagement }: { engagement: Engagement }) {
         <p className="text-sm text-[var(--muted)]">
           Only the engagement owner can set up targets, scope and activation.
         </p>
+        {/* Read-only: a member sees the targets and whether content is stored (spec 039). */}
+        {list.length > 0 && (
+          <ul className="mt-2 space-y-1 text-sm" aria-label="targets">
+            {list.map((t) => (
+              <li key={t.id}>
+                {targetLabel(t)}
+                {isStoredContent(t) && <TargetArtefact engagementId={id} target={t} canEdit={false} />}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     );
   }

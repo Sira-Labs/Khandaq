@@ -75,7 +75,13 @@ export function TargetArtefact({
           aria-label={`content of ${target.id}`}
           className="text-xs"
           type="file"
-          onChange={(e) => setChosen(!!e.target.files?.length)}
+          // The request in flight carries the file chosen before it: no other can be picked
+          // meanwhile, or it would be cleared with that request's answer without being sent.
+          disabled={upload.isPending}
+          onChange={(e) => {
+            upload.reset(); // a refusal was about the previous file
+            setChosen(!!e.target.files?.length);
+          }}
         />
         <button className={button} disabled={!chosen || upload.isPending}>
           {upload.isPending ? "Uploading…" : "Upload content"}
