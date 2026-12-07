@@ -517,6 +517,11 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
 - 2026-11-16: merged Dependabot #80 (docker/build-push-action 7), #81 (python-minor group) and
   #82 (npm-minor group); vite 8.3.8 and jsdom 31 taken on one branch (Dependabot #83 and #84
   closed; both rewrite the lockfile). No source change was needed for vite 8.
+- 2026-12-07: merged Dependabot #102 (sha2 0.11.3), #103 (npm-minor group: vite 8.4.1,
+  plugin-react 6.3.1), #104 (python-minor group: fastapi 0.165.1, pydantic-settings 2.16.4,
+  boto3 1.44.18) and #105 (cryptography 51.0.0, a major: only `evidence_crypto.py` uses it, CI
+  was green on 3.12 and 3.15, and the bump merged onto the three others passed the 603 api
+  tests locally before the merge, because the rebase request could not be sent).
 - [x] Python 3.15 base image for the api (Dependabot #72, 3.12-slim → 3.15-slim), 2026-11-18:
       taken on one branch with PyO3 0.26 → 0.30 (the `khandaq-core` wheel did not build on 3.15
       with 0.26; 0.30 needed no code change) and the CI jobs that test the api, the bindings and
