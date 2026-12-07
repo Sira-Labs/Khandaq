@@ -489,6 +489,18 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       than checked; `art`'s `samples` and `attacks` keep their defaults in the console. Not
       done: the console cannot yet add `model_artifact`/`dataset` targets or upload their
       content (API only); that is the next story, then ModelAudit and the consensus.
+- [x] S9-4 — spec 039 stored-content targets and their upload in the console (nightly run of
+      2026-12-07, UTC): the setup form adds `model_artifact` and `dataset` targets by digest,
+      the proposed scope allows them by that digest, and the owner uploads the content from
+      the target list. Web only; no API change. Decisions: the digest is typed from the
+      statement of work and never computed from the chosen file, so the file is checked
+      against the authorisation and not the other way round; the proposed scope names the
+      digest and never the location (a rule by location alone lets any content in, and an
+      offline run needs the digest rule anyway); the upload sends the bytes unchanged and
+      claims nothing about them, every decision stays with the spec-034 route; no upload
+      control once content is stored (write-once), for a non-owner or in a closed engagement;
+      the file is read from a ref and the field is cleared after every answer, as for
+      credentials. Next in the sprint: ModelAudit and the consensus of the two scanners.
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 
