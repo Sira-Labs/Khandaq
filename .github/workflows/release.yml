@@ -53,6 +53,10 @@ jobs:
             file: adapters/modelscan/Dockerfile
             context: adapters/modelscan
             manifest: adapters/modelscan/adapter.yaml
+          - name: khandaq-adapter-modelaudit
+            file: adapters/modelaudit/Dockerfile
+            context: adapters/modelaudit
+            manifest: adapters/modelaudit/adapter.yaml
           # The bundled intentionally-vulnerable demo target (never a third party).
           - name: khandaq-vulnerable-target
             file: deploy/targets/vulnerable-llm/Dockerfile

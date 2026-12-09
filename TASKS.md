@@ -577,6 +577,24 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       control once content is stored (write-once), for a non-owner or in a closed engagement;
       the file is read from a ref and the field is cleared after every answer, as for
       credentials. Next in the sprint: ModelAudit and the consensus of the two scanners.
+- [x] S9-5 — spec 040 ModelAudit adapter, registered (nightly run of 2026-12-09, UTC):
+      `adapters/modelaudit/` wraps ModelAudit 0.2.60 (promptfoo, MIT) as the second scanner for
+      a stored model: pinned image, manifest, mapping entry, reports recorded from the real
+      tool, 57 adapter tests (27 with the real tool). Registered in the same PR, unlike 036:
+      spec 037 already made one-input offline runs, so it is one registry entry and no rule
+      of `runs.py` or `scope.py` changes (a test runs the refusals for it). Decisions:
+      `--strict --no-triage` and an environment of the tool's own (PATH, a HOME in the
+      scratch, telemetry off), so no provider key and no proxy reach it even if the container
+      had them; the report names no version, so the wrapper checks the installed one against
+      the pin before the scan; a report that says `success: false` or `incomplete_coverage`
+      is refused whole, findings included; the tool's own check counts are not compared (they
+      disagree with its check list on the pinned version); issues with the same rule, place
+      and name are one finding at the highest severity (the tool reports some twice);
+      `warning` maps to medium, `info` and `debug` to info; only the three formats of spec
+      036 are accepted, because those are the ones with samples and tests; every package of
+      the image is pinned (81 lines), most of them cloud clients the tool installs and never
+      uses here. Not done: no run on a Docker host. Next in the sprint: the consensus of the
+      two scanners, then AI-BOM.
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 

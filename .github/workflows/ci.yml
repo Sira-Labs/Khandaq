@@ -71,15 +71,15 @@ jobs:
       - run: python adapters/_tooling/validate_manifests.py
       # Adapter contract tests: each adapter's parser must still emit schema-valid findings.
       - run: pytest --import-mode=importlib adapters/*/tests -q
-      # The adapters that run their real tool in the tests (specs 035, 036), each with exactly
-      # what its image holds: their pins differ (ART wants numpy 2, ModelScan 0.8.8 cannot use
-      # it), so each gets an environment of its own. A skipped test fails the job: a missing
+      # The adapters that run their real tool in the tests (specs 035, 036, 040), each with
+      # exactly what its image holds: their pins differ (ART wants numpy 2, ModelScan 0.8.8
+      # cannot use it), so each gets an environment of its own. A skipped test fails the job: a missing
       # dependency must not turn "ran the real tool" into a silent pass.
       - name: adapters with their pinned tool
         shell: bash
         run: |
           set -euo pipefail   # a failing pytest must not hide behind tee
-          for adapter in art modelscan; do
+          for adapter in art modelscan modelaudit; do
             python -m venv "/tmp/venv-$adapter"
             "/tmp/venv-$adapter/bin/pip" install -q pyyaml jsonschema pytest \
               -r "adapters/$adapter/requirements.txt"
