@@ -603,3 +603,33 @@ def test_the_preflight_writes_nothing(env):
             text("SELECT count(*) FROM runs WHERE engagement_id = :e"), {"e": ids["eng"]}
         ).scalar_one()
     assert after == before and runs_made == 0
+
+
+# --- spec 040: the second scanner (ModelAudit) is under the same rules ---------------------------
+
+
+def test_a_modelaudit_run_is_handed_the_model_only_and_under_the_same_lock(env):
+    """Registering a second one-input adapter adds no rule and loosens none: it is queued where
+    the first is, handed exactly the verified model, and refused where the first is refused."""
+    client, db, _ = env
+    ids = _engagement(client, "second scanner")
+    run = _run(client, ids, adapter="modelaudit")
+    assert run["state"] == "queued", run
+    runner = RecordingRunner()
+    assert _claim_and_execute(db, run["id"], runner) == "succeeded"
+    ((request, inputs),) = runner.calls
+    assert inputs == {"model": MODEL}
+    assert request["inputs"] == {"model": {"sha256": _digest(MODEL), "bytes": len(MODEL)}}
+    started = [d for d in _audit(db, ids["eng"], "run.started") if d["run_id"] == run["id"]]
+    assert started[0]["inputs"] == {"model": _digest(MODEL)}
+
+    for target, params, reason in (
+        ("llm", {}, "runs on a model_artifact target"),
+        ("model_by_location", {}, "model: the scope allows"),
+        ("stranger", {}, "allow"),
+        ("model", {"dataset_target_id": ids["dataset"]}, "takes no dataset"),
+    ):
+        refused = _run(client, ids, adapter="modelaudit", target=target, **params)
+        assert refused["state"] == "rejected", (target, refused)
+        assert reason in refused["reject_reason"], refused["reject_reason"]
+    assert len(_audit(db, ids["eng"], "run.rejected")) == 4
