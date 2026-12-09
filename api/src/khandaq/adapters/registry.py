@@ -85,7 +85,23 @@ MODELSCAN = AdapterManifest(
     inputs=("model",),
 )
 
-_REGISTRY = {m.name: m for m in (ECHO, GARAK, MCP_SCANNER, ART, MODELSCAN)}
+# ModelAudit is the second scanner for the same question (spec 040): one stored model file, read
+# without loading it, in a container without network.
+MODELAUDIT = AdapterManifest(
+    name="modelaudit",
+    version="0.2.60",
+    phases=["08-supply-chain"],
+    frameworks=["atlas", "owasp-llm-2025", "nist-ai-rmf"],
+    severity_table={"critical": "critical", "warning": "medium", "info": "info", "debug": "info"},
+    image="ghcr.io/sira-labs/khandaq-adapter-modelaudit:0.2.60",
+    entrypoint="/usr/local/bin/wrap.py",
+    resources={"cpu": "1", "memory": "2Gi"},
+    paces_requests=True,
+    offline=True,
+    inputs=("model",),
+)
+
+_REGISTRY = {m.name: m for m in (ECHO, GARAK, MCP_SCANNER, ART, MODELSCAN, MODELAUDIT)}
 
 
 def get_manifest(name: str) -> AdapterManifest | None:

@@ -1,0 +1,31 @@
+# ModelAudit adapter (spec 040). ModelAudit (promptfoo, MIT) reads a model file without loading
+# it and reports what in it could run code or does not belong in a model. Khandaq orchestrates
+# it (ADR-0001); this manifest pins an exact upstream version.
+name: modelaudit
+version: "0.2.60"                 # exact upstream version; bump deliberately with the contract test
+image: ghcr.io/sira-labs/khandaq-adapter-modelaudit:0.2.60
+entrypoint: /usr/local/bin/wrap.py
+phases:
+  - 08-supply-chain
+frameworks:
+  - atlas
+  - owasp-llm-2025
+  - nist-ai-rmf
+# ModelAudit's own severities (ADR-0004). Its `warning` is "potential issue, needs review";
+# `info` and `debug` are not security concerns.
+severity_table:
+  critical: critical
+  warning: medium
+  info: info
+  debug: info
+resources:
+  cpu: "1"
+  memory: 2Gi
+# It reaches no network: the sandbox gives it none, and it takes the stored content of a
+# model_artifact target on standard input (the spec-035 hand-over). It sends nothing, so there
+# is no request rate to hold.
+offline: true
+# The stored contents it is handed, by name (spec 037).
+inputs:
+  - model
+paces_requests: true

@@ -1,0 +1,158 @@
+{
+  "bytes_scanned": 47,
+  "issues": [],
+  "checks": [
+    {
+      "name": "Path Exists",
+      "status": "passed",
+      "message": "Path exists",
+      "location": "/tmp/modelaudit/scan/model.pkl",
+      "details": {
+        "path": "/tmp/modelaudit/scan/model.pkl"
+      },
+      "timestamp": 1796856525.3291047
+    },
+    {
+      "name": "Path Readable",
+      "status": "passed",
+      "message": "Path is readable",
+      "location": "/tmp/modelaudit/scan/model.pkl",
+      "details": {
+        "path": "/tmp/modelaudit/scan/model.pkl"
+      },
+      "timestamp": 1796856525.3291233
+    },
+    {
+      "name": "File Type Validation",
+      "status": "passed",
+      "message": "File type validation passed",
+      "location": "/tmp/modelaudit/scan/model.pkl",
+      "details": {},
+      "timestamp": 1796856525.3291461
+    },
+    {
+      "name": "File Size Limit",
+      "status": "passed",
+      "message": "File size within limit",
+      "location": "/tmp/modelaudit/scan/model.pkl",
+      "details": {
+        "file_size": 47,
+        "max_file_read_size": 536870912
+      },
+      "timestamp": 1796856525.329175
+    },
+    {
+      "name": "File Integrity Hash",
+      "status": "passed",
+      "message": "File integrity hashes calculated",
+      "location": "/tmp/modelaudit/scan/model.pkl",
+      "details": {
+        "md5": "de4ba7682eb2bb13ef92cb54406ee681",
+        "sha256": "d7e4f98c98cb1c7d38a5822565026889c8cf768898629e3237b2eec6bffe76c9",
+        "sha512": "c1a6d2f00e4a9837e5b36818c8d8167131e80856cb1e3a1eadf07030744777291d2d6c0dc02d4347a4a5b22e772af5d982ca45c6b48341160368be334c05fa88",
+        "file_size": 47
+      },
+      "timestamp": 1796856525.329483
+    },
+    {
+      "name": "Standalone Pickle Scan",
+      "status": "passed",
+      "message": "No suspicious pickle content detected",
+      "location": "/tmp/modelaudit/scan/model.pkl",
+      "details": {
+        "pickle_source": "/tmp/modelaudit/scan/model.pkl"
+      },
+      "timestamp": 1796856525.3304698
+    },
+    {
+      "name": "Network Communication Detection",
+      "status": "passed",
+      "message": "No network communication patterns detected",
+      "location": "/tmp/modelaudit/scan/model.pkl",
+      "details": {},
+      "timestamp": 1796856525.330724
+    }
+  ],
+  "files_scanned": 1,
+  "assets": [
+    {
+      "path": "/tmp/modelaudit/scan/model.pkl",
+      "type": "pickle",
+      "size": 47
+    }
+  ],
+  "has_errors": false,
+  "scanner_names": [
+    "pickle"
+  ],
+  "file_metadata": {
+    "/tmp/modelaudit/scan/model.pkl": {
+      "file_size": 47,
+      "file_hashes": {
+        "md5": "de4ba7682eb2bb13ef92cb54406ee681",
+        "sha256": "d7e4f98c98cb1c7d38a5822565026889c8cf768898629e3237b2eec6bffe76c9",
+        "sha512": "c1a6d2f00e4a9837e5b36818c8d8167131e80856cb1e3a1eadf07030744777291d2d6c0dc02d4347a4a5b22e772af5d982ca45c6b48341160368be334c05fa88"
+      },
+      "member_file_hashes": {},
+      "opcode_count": 14,
+      "license_info": [],
+      "copyright_notices": [],
+      "license_files_nearby": [],
+      "is_model": true,
+      "risk_score": 0.0,
+      "scan_timestamp": 1796856525.3311496,
+      "scanner_dependency_ids": [
+        "pickle"
+      ],
+      "opcode_counts": {
+        "SETITEM": 1,
+        "STOP": 1,
+        "MARK": 1,
+        "SHORT_BINUNICODE": 1,
+        "PROTO": 1,
+        "FRAME": 1,
+        "MEMOIZE": 3,
+        "EMPTY_LIST": 1,
+        "EMPTY_DICT": 1,
+        "BINFLOAT": 2,
+        "APPENDS": 1
+      },
+      "nested_opcode_counts": {},
+      "follow_on_opcode_counts": {},
+      "globals_count": 0,
+      "import_references": [],
+      "import_references_truncated": false,
+      "callable_invocations": [],
+      "callable_invocations_truncated": false,
+      "non_allowlisted_global_imports_truncated": false,
+      "protocols": [
+        4
+      ],
+      "first_pickle_end_pos": 47,
+      "pickle_report_status": "complete",
+      "pickle_verdict": "clean",
+      "pickle_source": "/tmp/modelaudit/scan/model.pkl",
+      "pickle_coverage": {
+        "bytes_scanned": 47,
+        "bytes_total": 47,
+        "opcode_count": 14,
+        "raw_scan_complete": true,
+        "opcode_scan_complete": true
+      },
+      "pickle_primary_engine": "rust",
+      "pickle_raw_text_detector_skipped": true,
+      "pickle_cve_streams_analyzed": 1,
+      "pickle_cve_raw_detector_skipped": true,
+      "pickle_expensive_raw_detectors_skipped": true,
+      "pickle_expensive_raw_detector_skip_reason": "rust_complete_clean_no_expensive_raw_seeds"
+    }
+  },
+  "content_hash": "83ae2ef7ce69a3f51e83f29eb6178c89a66fbad98a2b9450f736b2c4da7c552c",
+  "start_time": 1796856525.293005,
+  "duration": 0.03917217254638672,
+  "total_checks": 7,
+  "passed_checks": 7,
+  "failed_checks": 0,
+  "success": true,
+  "incomplete_coverage": false
+}

@@ -1,0 +1,208 @@
+{
+  "bytes_scanned": 102,
+  "issues": [
+    {
+      "message": "Found REDUCE opcode invoking dangerous global: builtins.getattr",
+      "severity": "critical",
+      "location": "/tmp/modelaudit/scan/model.pkl (pos 98)",
+      "details": {
+        "pickle_source": "/tmp/modelaudit/scan/model.pkl",
+        "opcode": "REDUCE",
+        "module": "builtins",
+        "name": "getattr",
+        "import_reference": "builtins.getattr",
+        "global_position": 74,
+        "opcode_position": 98,
+        "function": "getattr",
+        "associated_global": "builtins.getattr",
+        "pickle_rule_code": "DANGEROUS_CALL"
+      },
+      "why": "Direct access to builtin functions can be used to bypass restrictions or access dangerous functionality like eval/exec.",
+      "timestamp": 1796856524.2566123,
+      "type": "pickle_check",
+      "rule_code": "S115"
+    }
+  ],
+  "checks": [
+    {
+      "name": "Path Exists",
+      "status": "passed",
+      "message": "Path exists",
+      "location": "/tmp/modelaudit/scan/model.pkl",
+      "details": {
+        "path": "/tmp/modelaudit/scan/model.pkl"
+      },
+      "timestamp": 1796856524.2551143
+    },
+    {
+      "name": "Path Readable",
+      "status": "passed",
+      "message": "Path is readable",
+      "location": "/tmp/modelaudit/scan/model.pkl",
+      "details": {
+        "path": "/tmp/modelaudit/scan/model.pkl"
+      },
+      "timestamp": 1796856524.2551327
+    },
+    {
+      "name": "File Type Validation",
+      "status": "passed",
+      "message": "File type validation passed",
+      "location": "/tmp/modelaudit/scan/model.pkl",
+      "details": {},
+      "timestamp": 1796856524.2551515
+    },
+    {
+      "name": "File Size Limit",
+      "status": "passed",
+      "message": "File size within limit",
+      "location": "/tmp/modelaudit/scan/model.pkl",
+      "details": {
+        "file_size": 102,
+        "max_file_read_size": 536870912
+      },
+      "timestamp": 1796856524.2551768
+    },
+    {
+      "name": "File Integrity Hash",
+      "status": "passed",
+      "message": "File integrity hashes calculated",
+      "location": "/tmp/modelaudit/scan/model.pkl",
+      "details": {
+        "md5": "e122d3031f377baebc50b68f224d6a79",
+        "sha256": "c03dbc24eae0a23d400557c72be6663ca0d3b318044a82270f1c6b5ea3d7f350",
+        "sha512": "47818722992ee31d191170eabf47f74fc4252598ed16795fdba9da52e0c81833a781232fd5784c5661a6454fc39ca14cbaba03079dfdc8f560f3a644914c7d0d",
+        "file_size": 102
+      },
+      "timestamp": 1796856524.2554734
+    },
+    {
+      "name": "REDUCE Opcode Safety Check",
+      "status": "failed",
+      "message": "Found REDUCE opcode invoking dangerous global: builtins.getattr",
+      "severity": "critical",
+      "location": "/tmp/modelaudit/scan/model.pkl (pos 98)",
+      "details": {
+        "pickle_source": "/tmp/modelaudit/scan/model.pkl",
+        "opcode": "REDUCE",
+        "module": "builtins",
+        "name": "getattr",
+        "import_reference": "builtins.getattr",
+        "global_position": 74,
+        "opcode_position": 98,
+        "function": "getattr",
+        "associated_global": "builtins.getattr",
+        "pickle_rule_code": "DANGEROUS_CALL"
+      },
+      "why": "Direct access to builtin functions can be used to bypass restrictions or access dangerous functionality like eval/exec.",
+      "rule_code": "S115",
+      "timestamp": 1796856524.2566001
+    }
+  ],
+  "files_scanned": 1,
+  "assets": [
+    {
+      "path": "/tmp/modelaudit/scan/model.pkl",
+      "type": "pickle",
+      "size": 102
+    }
+  ],
+  "has_errors": false,
+  "scanner_names": [
+    "pickle"
+  ],
+  "file_metadata": {
+    "/tmp/modelaudit/scan/model.pkl": {
+      "file_size": 102,
+      "file_hashes": {
+        "md5": "e122d3031f377baebc50b68f224d6a79",
+        "sha256": "c03dbc24eae0a23d400557c72be6663ca0d3b318044a82270f1c6b5ea3d7f350",
+        "sha512": "47818722992ee31d191170eabf47f74fc4252598ed16795fdba9da52e0c81833a781232fd5784c5661a6454fc39ca14cbaba03079dfdc8f560f3a644914c7d0d"
+      },
+      "member_file_hashes": {},
+      "opcode_count": 31,
+      "license_info": [],
+      "copyright_notices": [],
+      "license_files_nearby": [],
+      "is_model": true,
+      "risk_score": 0.0,
+      "scan_timestamp": 1796856524.25763,
+      "scanner_dependency_ids": [
+        "pickle"
+      ],
+      "opcode_counts": {
+        "TUPLE2": 1,
+        "FRAME": 1,
+        "BINFLOAT": 2,
+        "MEMOIZE": 11,
+        "MARK": 2,
+        "SHORT_BINUNICODE": 6,
+        "SETITEMS": 1,
+        "REDUCE": 1,
+        "STOP": 1,
+        "PROTO": 1,
+        "EMPTY_DICT": 1,
+        "STACK_GLOBAL": 1,
+        "EMPTY_LIST": 1,
+        "APPENDS": 1
+      },
+      "nested_opcode_counts": {},
+      "follow_on_opcode_counts": {},
+      "globals_count": 1,
+      "import_references": [
+        {
+          "opcode": "STACK_GLOBAL",
+          "module": "builtins",
+          "name": "getattr",
+          "import_reference": "builtins.getattr",
+          "position": 74,
+          "is_dangerous": true
+        }
+      ],
+      "import_references_truncated": false,
+      "callable_invocations": [
+        {
+          "opcode": "REDUCE",
+          "module": "builtins",
+          "name": "getattr",
+          "import_reference": "builtins.getattr",
+          "global_position": 74,
+          "opcode_position": 98,
+          "positional_arg_count": 2,
+          "template_execution_complete": false
+        }
+      ],
+      "callable_invocations_truncated": false,
+      "non_allowlisted_global_imports_truncated": false,
+      "protocols": [
+        4
+      ],
+      "first_pickle_end_pos": 102,
+      "pickle_report_status": "complete",
+      "pickle_verdict": "malicious",
+      "pickle_source": "/tmp/modelaudit/scan/model.pkl",
+      "pickle_coverage": {
+        "bytes_scanned": 102,
+        "bytes_total": 102,
+        "opcode_count": 31,
+        "raw_scan_complete": true,
+        "opcode_scan_complete": true
+      },
+      "pickle_primary_engine": "rust",
+      "pickle_raw_text_detector_skipped": true,
+      "pickle_cve_streams_analyzed": 1,
+      "pickle_cve_raw_detector_skipped": true,
+      "pickle_secrets_raw_detector_skipped": true,
+      "pickle_jit_raw_detector_skipped": true,
+      "pickle_network_raw_detector_skipped": true
+    }
+  },
+  "content_hash": "49d8b6cb6f9d5bcf10f789652ed728f012ef678d3c69204ec0668cd6eac14945",
+  "start_time": 1796856524.2217827,
+  "duration": 0.0369720458984375,
+  "total_checks": 6,
+  "passed_checks": 5,
+  "failed_checks": 1,
+  "success": true,
+  "incomplete_coverage": false
+}

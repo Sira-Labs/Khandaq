@@ -218,6 +218,24 @@ fn ids(ms: &[khandaq_core::Mapping]) -> Vec<(String, String)> {
 }
 
 #[test]
+fn modelaudit_rules_use_the_tools_supply_chain_entry() {
+    // Spec 040: ModelAudit has many rule codes; each uses the tool's entry.
+    for rule in ["modelaudit.S115", "modelaudit.numpy_check"] {
+        let finding =
+            validate(&finding_json("modelaudit", rule, "critical", "t", &[], &[])).unwrap();
+        assert_eq!(
+            ids(&map_frameworks(&finding, &Mappings::builtin())),
+            vec![
+                ("atlas".to_string(), "AML.T0010".to_string()),
+                ("atlas".to_string(), "AML.T0011".to_string()),
+                ("owasp-llm-2025".to_string(), "LLM03".to_string()),
+                ("nist-ai-rmf".to_string(), "MEASURE-2.7".to_string()),
+            ]
+        );
+    }
+}
+
+#[test]
 fn a_model_file_that_runs_code_is_mapped_to_the_supply_chain() {
     // Spec 036: every ModelScan rule uses the tool's entry.
     let finding = validate(&finding_json(

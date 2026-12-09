@@ -69,7 +69,7 @@ def test_art_is_a_registered_offline_adapter():
     assert art.image == "ghcr.io/sira-labs/khandaq-adapter-art:1.20.1"
     assert art.paces_requests is True and art.accepts_credential is False
     assert art.inputs == ("model", "dataset")
-    assert [m.name for m in all_manifests() if m.offline] == ["art", "modelscan"]
+    assert [m.name for m in all_manifests() if m.offline] == ["art", "modelaudit", "modelscan"]
 
 
 def test_modelscan_is_a_registered_offline_adapter_with_one_input():
@@ -79,6 +79,16 @@ def test_modelscan_is_a_registered_offline_adapter_with_one_input():
     assert scanner is not None and not scanner.builtin and scanner.offline is True
     assert scanner.inputs == ("model",)
     assert scanner.image == "ghcr.io/sira-labs/khandaq-adapter-modelscan:0.8.8"
+    assert scanner.paces_requests is True and scanner.accepts_credential is False
+
+
+def test_modelaudit_is_a_registered_offline_adapter_with_one_input():
+    """Spec 040: the second scanner is handed the stored model and nothing else, like the
+    first. It sends nothing, so it holds any rate cap, and it takes no credential."""
+    scanner = get_manifest("modelaudit")
+    assert scanner is not None and not scanner.builtin and scanner.offline is True
+    assert scanner.inputs == ("model",)
+    assert scanner.image == "ghcr.io/sira-labs/khandaq-adapter-modelaudit:0.2.60"
     assert scanner.paces_requests is True and scanner.accepts_credential is False
 
 
@@ -179,6 +189,8 @@ def test_the_adapter_list(ctx):
     # Spec 038: which adapters are offline, and the stored contents each is handed.
     assert (by_name["art"]["offline"], by_name["art"]["inputs"]) == (True, ["model", "dataset"])
     assert (by_name["modelscan"]["offline"], by_name["modelscan"]["inputs"]) == (True, ["model"])
+    assert (by_name["modelaudit"]["offline"], by_name["modelaudit"]["inputs"]) == (True, ["model"])
+    assert by_name["modelaudit"]["version"] == "0.2.60"
     for name in ("echo", "garak", "mcp-scanner"):
         assert (by_name[name]["offline"], by_name[name]["inputs"]) == (False, [])
 
