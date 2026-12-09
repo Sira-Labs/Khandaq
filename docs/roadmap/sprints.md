@@ -28,19 +28,20 @@ Adapters: `garak` runs its real tool in the spec-012 sandbox (spec 027, e2e-veri
 `mcp-scanner` runs its real tool in the sandbox too (spec 031, e2e-verified 2026-11-14), and target
 credentials are in (spec 028, ADR-0019). `pyrit` and `promptfoo` have parsers, fixtures and passing
 contract tests, but their sandbox-execution wrappers are **not written**: specs 029 and 030 are
-blocked for the owner (`TASKS.md`, `handover.md` §6). Sprint 8: `art` has its adapter (spec 033:
-parser, pinned image, recorded fixture), and the content of `model_artifact` and `dataset` targets
-can be uploaded and is stored only when it matches the target's digest (spec 034). `art` is
-registered and runs on that content in a sandbox without any network (spec 035); the image has
-not yet been run in a real container (no Docker in the nightly sandbox). Sprint 9 has begun:
-`modelscan` has its adapter (spec 036: wrapper, pinned image, reports recorded from the real
-tool) and is registered: an offline adapter declares the stored contents it is handed, and
-`modelscan` runs on the model alone (spec 037). Like `art`, its image has not yet been run in a
-real container. Both can be started from the console: the launcher offers an offline adapter its
-model targets and asks for the dataset, and the pre-flight gives the run's own refusals
-(spec 038); the owner adds such targets by digest and uploads their content in the console
-(spec 039). `modelaudit` is the second scanner for the same stored model, registered under the
-same rules (spec 040); comparing the two is next.
+blocked for the owner (`TASKS.md`, `handover.md` §6). Sprint 8: the pacing forwarder (spec 032) is
+implemented and waits for the owner's sign-off; `art` has its adapter (spec 033: parser, pinned
+image, recorded fixture), and the content of `model_artifact` and `dataset` targets can be uploaded
+and is stored only when it matches the target's digest (spec 034). `art` is registered and runs on
+that content in a sandbox without any network (spec 035); the image has not yet been run in a real
+container (no Docker in the nightly sandbox). Sprint 9 has begun: `modelscan` has its adapter
+(spec 036: wrapper, pinned image, reports recorded from the real tool) and is registered: an
+offline adapter declares the stored contents it is handed, and `modelscan` runs on the model
+alone (spec 037). Like `art`, its image has not yet been run in a real container. Both can be
+started from the console: the launcher offers an offline adapter its model targets and asks for
+the dataset, and the pre-flight gives the run's own refusals (spec 038); the owner adds such
+targets by digest and uploads their content in the console (spec 039). `modelaudit` is the
+second scanner for the same stored model, registered under the same rules (spec 040);
+comparing the two is next.
 
 ## R1 — the spine
 
@@ -98,7 +99,7 @@ to CapRover staging.
 | 5 | Campaigns: scheduler, baseline, diff (new/resolved/regressed), alerts (webhook + email); console, tokens + smoke test, mapping tables + overlay, deployment status (API + console) | 016–024 (written) |
 | 6 | Cisco mcp-scanner adapter (phase 07) + agent target type; console setup; garak runs in the sandbox | 025–027 (done; the scope lock already had the `mcp_server` and `agent` types) |
 | 7 | Per-run target credentials (028, done); then finish adapter execution: PyRIT, promptfoo, mcp-scanner run their real tools in the spec-012 sandbox (spec-027 pattern) | 028, 031 (done); 029, 030 (blocked for the owner) |
-| 8 | A pacing forwarder for garak (lets capped engagements run it); ART adapter (phase 05) + model_artifact/dataset target types | 032–035 (034: artefact intake; 035: ART runs on the content, offline) |
+| 8 | A pacing forwarder for garak (lets capped engagements run it); ART adapter (phase 05) + model_artifact/dataset target types | 032 (implemented, PR awaits sign-off); 033–035 done (034: artefact intake; 035: ART runs on the content, offline) |
 | 9 | Supply chain: ModelAudit/ModelScan consensus + AI-BOM (phase 08); guardrail-regression harness (phase 09) | 036 (ModelScan adapter, done); 037 (ModelScan runs: offline runs with one input, done); 038 (console launcher for offline runs, done); 039 (stored-content targets and upload in the console, done); 040 (ModelAudit adapter, registered, done); then the consensus of the two scanners, AI-BOM, the guardrail harness |
 
 (Forecast numbers shifted by one on 2026-10-03: spec 012 closes R1's execution gap; and by one
