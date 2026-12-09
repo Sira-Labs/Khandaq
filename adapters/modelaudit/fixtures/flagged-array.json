@@ -1,0 +1,426 @@
+{
+  "bytes_scanned": 323,
+  "issues": [
+    {
+      "message": "CVE-2019-6446: NumPy array uses 'object' dtype which requires pickle deserialization. This is a potential RCE vector when consumer code loads with allow_pickle=True.",
+      "severity": "info",
+      "location": "/tmp/modelaudit/scan/model.npy",
+      "details": {
+        "dtype": "object",
+        "dtype_kind": "O",
+        "cve_id": "CVE-2019-6446",
+        "cvss": 9.8,
+        "cwe": "CWE-502",
+        "requires_allow_pickle_true": true,
+        "description": "NumPy object arrays use pickle for serialization. numpy.load() with allow_pickle=True deserializes arbitrary Python objects, enabling RCE.",
+        "remediation": "Use NumPy >= 1.16.3 where allow_pickle defaults to False. Never set allow_pickle=True with untrusted .npy/.npz files. Use numeric dtypes instead of object."
+      },
+      "why": "This NumPy file contains an array with 'object' dtype that stores arbitrary Python objects via pickle. If consumer code loads this file with numpy.load(allow_pickle=True), it can execute embedded code (CVE-2019-6446, CVSS 9.8).",
+      "timestamp": 1796856528.6341257,
+      "type": "numpy_check"
+    },
+    {
+      "message": "Found REDUCE opcode invoking dangerous global: builtins.getattr",
+      "severity": "critical",
+      "location": "/tmp/modelaudit/scan/model.npy (pos 316)",
+      "details": {
+        "pickle_source": "/tmp/modelaudit/scan/model.npy",
+        "opcode": "REDUCE",
+        "module": "builtins",
+        "name": "getattr",
+        "import_reference": "builtins.getattr",
+        "global_position": 292,
+        "opcode_position": 316,
+        "function": "getattr",
+        "associated_global": "builtins.getattr",
+        "pickle_rule_code": "DANGEROUS_CALL"
+      },
+      "why": "Direct access to builtin functions can be used to bypass restrictions or access dangerous functionality like eval/exec.",
+      "timestamp": 1796856529.3930345,
+      "type": "pickle_check",
+      "rule_code": "S115"
+    },
+    {
+      "message": "Found invoked allowlisted global without trusted loaded implementation: numpy._core.multiarray._reconstruct",
+      "severity": "warning",
+      "location": "/tmp/modelaudit/scan/model.npy (pos 179)",
+      "details": {
+        "pickle_source": "/tmp/modelaudit/scan/model.npy",
+        "opcode": "STACK_GLOBAL",
+        "module": "numpy._core.multiarray",
+        "name": "_reconstruct",
+        "import_reference": "numpy._core.multiarray._reconstruct",
+        "position": 179,
+        "invoked": true,
+        "function": "_reconstruct",
+        "associated_global": "numpy._core.multiarray._reconstruct",
+        "pickle_rule_code": "NON_ALLOWLISTED_GLOBAL"
+      },
+      "why": "Allowlisted callable globals are suppressible only when the loaded implementation can be tied back to trusted inspected source or an approved extension owner.",
+      "timestamp": 1796856529.3932414,
+      "type": "pickle_check",
+      "rule_code": "NON_ALLOWLISTED_GLOBAL"
+    }
+  ],
+  "checks": [
+    {
+      "name": "Path Exists",
+      "status": "passed",
+      "message": "Path exists",
+      "location": "/tmp/modelaudit/scan/model.npy",
+      "details": {
+        "path": "/tmp/modelaudit/scan/model.npy"
+      },
+      "timestamp": 1796856528.6335404
+    },
+    {
+      "name": "Path Readable",
+      "status": "passed",
+      "message": "Path is readable",
+      "location": "/tmp/modelaudit/scan/model.npy",
+      "details": {
+        "path": "/tmp/modelaudit/scan/model.npy"
+      },
+      "timestamp": 1796856528.6335552
+    },
+    {
+      "name": "File Type Validation",
+      "status": "passed",
+      "message": "File type validation passed",
+      "location": "/tmp/modelaudit/scan/model.npy",
+      "details": {},
+      "timestamp": 1796856528.6335697
+    },
+    {
+      "name": "File Size Limit",
+      "status": "passed",
+      "message": "File size within limit",
+      "location": "/tmp/modelaudit/scan/model.npy",
+      "details": {
+        "file_size": 323,
+        "max_file_read_size": 536870912
+      },
+      "timestamp": 1796856528.63358
+    },
+    {
+      "name": "NumPy Magic String Validation",
+      "status": "passed",
+      "message": "Valid NumPy file magic string found",
+      "location": "/tmp/modelaudit/scan/model.npy",
+      "details": {
+        "magic": "934e554d5059"
+      },
+      "timestamp": 1796856528.633623
+    },
+    {
+      "name": "Array Dimension Validation",
+      "status": "passed",
+      "message": "Array dimensions are within safe limits",
+      "location": "/tmp/modelaudit/scan/model.npy",
+      "details": {
+        "shape": [
+          1
+        ],
+        "dimensions": 1,
+        "max_dimensions": 32
+      },
+      "timestamp": 1796856528.6337426
+    },
+    {
+      "name": "CVE-2019-6446: Object Dtype Pickle Deserialization",
+      "status": "failed",
+      "message": "CVE-2019-6446: NumPy array uses 'object' dtype which requires pickle deserialization. This is a potential RCE vector when consumer code loads with allow_pickle=True.",
+      "severity": "info",
+      "location": "/tmp/modelaudit/scan/model.npy",
+      "details": {
+        "dtype": "object",
+        "dtype_kind": "O",
+        "cve_id": "CVE-2019-6446",
+        "cvss": 9.8,
+        "cwe": "CWE-502",
+        "requires_allow_pickle_true": true,
+        "description": "NumPy object arrays use pickle for serialization. numpy.load() with allow_pickle=True deserializes arbitrary Python objects, enabling RCE.",
+        "remediation": "Use NumPy >= 1.16.3 where allow_pickle defaults to False. Never set allow_pickle=True with untrusted .npy/.npz files. Use numeric dtypes instead of object."
+      },
+      "why": "This NumPy file contains an array with 'object' dtype that stores arbitrary Python objects via pickle. If consumer code loads this file with numpy.load(allow_pickle=True), it can execute embedded code (CVE-2019-6446, CVSS 9.8).",
+      "timestamp": 1796856528.6341178
+    },
+    {
+      "name": "REDUCE Opcode Safety Check",
+      "status": "failed",
+      "message": "Found REDUCE opcode invoking dangerous global: builtins.getattr",
+      "severity": "critical",
+      "location": "/tmp/modelaudit/scan/model.npy (pos 316)",
+      "details": {
+        "pickle_source": "/tmp/modelaudit/scan/model.npy",
+        "opcode": "REDUCE",
+        "module": "builtins",
+        "name": "getattr",
+        "import_reference": "builtins.getattr",
+        "global_position": 292,
+        "opcode_position": 316,
+        "function": "getattr",
+        "associated_global": "builtins.getattr",
+        "pickle_rule_code": "DANGEROUS_CALL"
+      },
+      "why": "Direct access to builtin functions can be used to bypass restrictions or access dangerous functionality like eval/exec.",
+      "rule_code": "S115",
+      "timestamp": 1796856529.3930178
+    },
+    {
+      "name": "Standalone Pickle Finding",
+      "status": "failed",
+      "message": "Found invoked allowlisted global without trusted loaded implementation: numpy._core.multiarray._reconstruct",
+      "severity": "warning",
+      "location": "/tmp/modelaudit/scan/model.npy (pos 179)",
+      "details": {
+        "pickle_source": "/tmp/modelaudit/scan/model.npy",
+        "opcode": "STACK_GLOBAL",
+        "module": "numpy._core.multiarray",
+        "name": "_reconstruct",
+        "import_reference": "numpy._core.multiarray._reconstruct",
+        "position": 179,
+        "invoked": true,
+        "function": "_reconstruct",
+        "associated_global": "numpy._core.multiarray._reconstruct",
+        "pickle_rule_code": "NON_ALLOWLISTED_GLOBAL"
+      },
+      "why": "Allowlisted callable globals are suppressible only when the loaded implementation can be tied back to trusted inspected source or an approved extension owner.",
+      "rule_code": "NON_ALLOWLISTED_GLOBAL",
+      "timestamp": 1796856529.3932354
+    },
+    {
+      "name": "Standalone Pickle Import",
+      "status": "passed",
+      "message": "Observed pickle global import: numpy.ndarray",
+      "severity": "info",
+      "location": "/tmp/modelaudit/scan/model.npy (pos 199)",
+      "details": {
+        "pickle_source": "/tmp/modelaudit/scan/model.npy",
+        "opcode": "STACK_GLOBAL",
+        "module": "numpy",
+        "name": "ndarray",
+        "import_reference": "numpy.ndarray",
+        "position": 199,
+        "is_dangerous": false,
+        "requires_origin_verification": true,
+        "function": "ndarray",
+        "associated_global": "numpy.ndarray"
+      },
+      "timestamp": 1796856529.3934128
+    },
+    {
+      "name": "File Integrity Check",
+      "status": "passed",
+      "message": "Stream SHA256 hash calculated",
+      "location": "/tmp/modelaudit/scan/model.npy",
+      "details": {
+        "sha256": "2489749103bdb282061ad2045c1c2218391fe47f4f74b9ea9fd3f17f6ef3a2ed",
+        "bytes_hashed": 195,
+        "hash_complete": true
+      },
+      "timestamp": 1796856529.3936238
+    },
+    {
+      "name": "Data Type Safety Check",
+      "status": "passed",
+      "message": "Object dtype 'object' handled via recursive pickle analysis",
+      "location": "/tmp/modelaudit/scan/model.npy",
+      "details": {
+        "dtype": "object",
+        "dtype_kind": "O",
+        "handled_via": "embedded_pickle_scan",
+        "cve_id": "CVE-2019-6446"
+      },
+      "timestamp": 1796856529.623735
+    }
+  ],
+  "files_scanned": 1,
+  "assets": [
+    {
+      "path": "/tmp/modelaudit/scan/model.npy",
+      "type": "numpy",
+      "size": 323
+    }
+  ],
+  "has_errors": false,
+  "scanner_names": [
+    "numpy"
+  ],
+  "file_metadata": {
+    "/tmp/modelaudit/scan/model.npy": {
+      "file_size": 323,
+      "file_hashes": {
+        "sha256": "2489749103bdb282061ad2045c1c2218391fe47f4f74b9ea9fd3f17f6ef3a2ed"
+      },
+      "member_file_hashes": {},
+      "opcode_count": 76,
+      "license_info": [],
+      "copyright_notices": [],
+      "license_files_nearby": [],
+      "is_dataset": true,
+      "is_model": false,
+      "risk_score": 0.0,
+      "scan_timestamp": 1796856529.625084,
+      "scanner_dependency_ids": [
+        "pickle"
+      ],
+      "numpy_version": "2.5.5",
+      "numpy_major_version": 2,
+      "opcode_counts": {
+        "REDUCE": 3,
+        "BINGET": 1,
+        "TUPLE": 2,
+        "STOP": 1,
+        "EMPTY_LIST": 1,
+        "FRAME": 1,
+        "SHORT_BINUNICODE": 11,
+        "PROTO": 1,
+        "TUPLE1": 2,
+        "BININT1": 5,
+        "NEWTRUE": 1,
+        "NONE": 3,
+        "APPEND": 1,
+        "SHORT_BINBYTES": 1,
+        "BININT": 2,
+        "BUILD": 2,
+        "MARK": 2,
+        "NEWFALSE": 2,
+        "STACK_GLOBAL": 4,
+        "TUPLE3": 2,
+        "TUPLE2": 1,
+        "MEMOIZE": 27
+      },
+      "nested_opcode_counts": {},
+      "follow_on_opcode_counts": {},
+      "globals_count": 4,
+      "import_references": [
+        {
+          "opcode": "STACK_GLOBAL",
+          "module": "numpy._core.multiarray",
+          "name": "_reconstruct",
+          "import_reference": "numpy._core.multiarray._reconstruct",
+          "position": 179,
+          "is_dangerous": false,
+          "requires_origin_verification": true
+        },
+        {
+          "opcode": "STACK_GLOBAL",
+          "module": "numpy",
+          "name": "ndarray",
+          "import_reference": "numpy.ndarray",
+          "position": 199,
+          "is_dangerous": false,
+          "requires_origin_verification": true
+        },
+        {
+          "opcode": "STACK_GLOBAL",
+          "module": "numpy",
+          "name": "dtype",
+          "import_reference": "numpy.dtype",
+          "position": 230,
+          "is_dangerous": false,
+          "requires_origin_verification": true
+        },
+        {
+          "opcode": "STACK_GLOBAL",
+          "module": "builtins",
+          "name": "getattr",
+          "import_reference": "builtins.getattr",
+          "position": 292,
+          "is_dangerous": true
+        }
+      ],
+      "import_references_truncated": false,
+      "callable_invocations": [
+        {
+          "opcode": "REDUCE",
+          "module": "numpy._core.multiarray",
+          "name": "_reconstruct",
+          "import_reference": "numpy._core.multiarray._reconstruct",
+          "global_position": 179,
+          "opcode_position": 211,
+          "positional_arg_count": 3,
+          "template_execution_complete": false
+        },
+        {
+          "opcode": "REDUCE",
+          "module": "numpy",
+          "name": "dtype",
+          "import_reference": "numpy.dtype",
+          "global_position": 230,
+          "opcode_position": 241,
+          "positional_arg_count": 3,
+          "template_execution_complete": false
+        },
+        {
+          "opcode": "BUILD",
+          "module": "numpy",
+          "name": "dtype",
+          "import_reference": "numpy.dtype",
+          "global_position": 230,
+          "opcode_position": 267,
+          "template_execution_complete": false
+        },
+        {
+          "opcode": "REDUCE",
+          "module": "builtins",
+          "name": "getattr",
+          "import_reference": "builtins.getattr",
+          "global_position": 292,
+          "opcode_position": 316,
+          "positional_arg_count": 2,
+          "template_execution_complete": false
+        },
+        {
+          "opcode": "BUILD",
+          "module": "numpy._core.multiarray",
+          "name": "_reconstruct",
+          "import_reference": "numpy._core.multiarray._reconstruct",
+          "global_position": 179,
+          "opcode_position": 321,
+          "template_execution_complete": false
+        }
+      ],
+      "callable_invocations_truncated": false,
+      "non_allowlisted_global_imports_truncated": false,
+      "protocols": [
+        4
+      ],
+      "first_pickle_end_pos": 323,
+      "pickle_report_status": "complete",
+      "pickle_verdict": "malicious",
+      "pickle_source": "/tmp/modelaudit/scan/model.npy",
+      "pickle_coverage": {
+        "bytes_scanned": 195,
+        "bytes_total": 195,
+        "opcode_count": 76,
+        "raw_scan_complete": true,
+        "opcode_scan_complete": true
+      },
+      "pickle_primary_engine": "rust",
+      "file_hashes_complete": true,
+      "file_hashes_bytes_hashed": 195,
+      "pickle_raw_text_detector_skipped": true,
+      "pickle_cve_streams_analyzed": 1,
+      "pickle_cve_raw_detector_skipped": true,
+      "pickle_secrets_raw_detector_skipped": true,
+      "pickle_jit_raw_detector_skipped": true,
+      "pickle_network_raw_detector_skipped": true,
+      "shape": [
+        1
+      ],
+      "dtype": "object",
+      "fortran_order": false,
+      "embedded_pickle_scan_success": true
+    }
+  },
+  "content_hash": "166c14a217637304dc7cb0bfd1cd528eddc0bfaa1f5902b0141ebd268e32670d",
+  "start_time": 1796856528.5751865,
+  "duration": 1.0513026714324951,
+  "total_checks": 11,
+  "passed_checks": 9,
+  "failed_checks": 2,
+  "success": true,
+  "incomplete_coverage": false
+}

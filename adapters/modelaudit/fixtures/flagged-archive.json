@@ -1,0 +1,510 @@
+{
+  "bytes_scanned": 322,
+  "issues": [
+    {
+      "message": "Found REDUCE opcode invoking dangerous global: builtins.getattr",
+      "severity": "critical",
+      "location": "/tmp/modelaudit/scan/model.zip:archive/data.pkl (pos 98)",
+      "details": {
+        "pickle_source": "/tmp/modelaudit/scan/model.zip:archive/data.pkl",
+        "opcode": "REDUCE",
+        "module": "builtins",
+        "name": "getattr",
+        "import_reference": "builtins.getattr",
+        "global_position": 74,
+        "opcode_position": 98,
+        "function": "getattr",
+        "associated_global": "builtins.getattr",
+        "pickle_rule_code": "DANGEROUS_CALL",
+        "pickle_filename": "archive/data.pkl"
+      },
+      "why": "Direct access to builtin functions can be used to bypass restrictions or access dangerous functionality like eval/exec.",
+      "timestamp": 1796856526.4759429,
+      "type": "pickle_check",
+      "rule_code": "S115"
+    }
+  ],
+  "checks": [
+    {
+      "name": "Path Exists",
+      "status": "passed",
+      "message": "Path exists",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "path": "/tmp/modelaudit/scan/model.zip"
+      },
+      "timestamp": 1796856526.4500692
+    },
+    {
+      "name": "Path Readable",
+      "status": "passed",
+      "message": "Path is readable",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "path": "/tmp/modelaudit/scan/model.zip"
+      },
+      "timestamp": 1796856526.4500852
+    },
+    {
+      "name": "File Type Validation",
+      "status": "passed",
+      "message": "File type validation passed",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {},
+      "timestamp": 1796856526.450102
+    },
+    {
+      "name": "File Integrity Hash",
+      "status": "passed",
+      "message": "File integrity hashes calculated",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "md5": "cdace4934aa46f3d247f77f4e3dd6529",
+        "sha256": "3ca4c03de1293d09c94234b7b309067dc881dc8a3b562d94035658ecdcd16402",
+        "sha512": "dbf2ad2a4fbf59778d954ae57a3343bececa986c4a6f16a1a469d51d650ace398d25f71cb14e67e75a696037004bd7c22a8779dd1b5c5f0c23cd1a2f42a04da5",
+        "file_size": 352
+      },
+      "timestamp": 1796856526.4502664
+    },
+    {
+      "name": "ZIP Format Validation",
+      "status": "passed",
+      "message": "Valid ZIP format detected",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {},
+      "timestamp": 1796856526.4502878
+    },
+    {
+      "name": "Archive Entry Limit",
+      "status": "passed",
+      "message": "Archive entry count (2) is within limits",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "entry_count": 2,
+        "max_entries": 10000
+      },
+      "timestamp": 1796856526.4505997
+    },
+    {
+      "name": "Path Traversal Protection",
+      "status": "passed",
+      "message": "All archive entries have safe paths",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "entries_checked": 2
+      },
+      "timestamp": 1796856526.4508045
+    },
+    {
+      "name": "Symlink Safety Validation",
+      "status": "passed",
+      "message": "No symlinks detected in archive entries",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {},
+      "timestamp": 1796856526.4508145
+    },
+    {
+      "name": "Compression Ratio Check",
+      "status": "passed",
+      "message": "All archive entries have safe compression ratios",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "entries_checked": 2,
+        "threshold": 100,
+        "min_uncompressed_size": 1048576
+      },
+      "timestamp": 1796856526.4508219
+    },
+    {
+      "name": "Duplicate ZIP Entry Collision",
+      "status": "passed",
+      "message": "No conflicting duplicate ZIP entries found in archive entries",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "entries_checked": 2
+      },
+      "timestamp": 1796856526.4508271
+    },
+    {
+      "name": "CVE-2025-32434 PyTorch Version Check",
+      "status": "skipped",
+      "message": "PyTorch runtime version is unknown; cannot determine CVE-2025-32434 applicability (fixed in PyTorch 2.6.0).",
+      "severity": "info",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "cve_id": "CVE-2025-32434",
+        "description": "RCE when torch.load(weights_only=True) opens a legacy PyTorch TAR archive",
+        "remediation": "Upgrade to PyTorch 2.6.0 or later before loading untrusted legacy TAR checkpoints.",
+        "producer_pytorch_version": null,
+        "producer_pytorch_version_source": null,
+        "installed_pytorch_version": null,
+        "installed_pytorch_metadata_path": null,
+        "runtime_version_known": false,
+        "runtime_cve_applicability": "unknown",
+        "runtime_cve_version_gate": "local_environment_only",
+        "analysis_incomplete": true,
+        "fixed_in": "PyTorch 2.6.0",
+        "cvss": 9.8,
+        "cwe": "CWE-502"
+      },
+      "timestamp": 1796856526.4732478
+    },
+    {
+      "name": "CVE-2026-24747 PyTorch Version Check",
+      "status": "skipped",
+      "message": "PyTorch runtime version is unknown; cannot determine CVE-2026-24747 applicability (fixed in PyTorch 2.10.0).",
+      "severity": "info",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "cve_id": "CVE-2026-24747",
+        "description": "PyTorch checkpoint deserialization bypass via weights_only restricted unpickler",
+        "remediation": "Update to PyTorch 2.10.0+, use SafeTensors format, never load untrusted .pth/.pt checkpoints without integrity verification",
+        "producer_pytorch_version": null,
+        "producer_pytorch_version_source": null,
+        "installed_pytorch_version": null,
+        "installed_pytorch_metadata_path": null,
+        "runtime_version_known": false,
+        "runtime_cve_applicability": "unknown",
+        "runtime_cve_version_gate": "local_environment_only",
+        "analysis_incomplete": true,
+        "fixed_in": "PyTorch 2.10.0",
+        "cvss": 8.8,
+        "cwe": "CWE-502"
+      },
+      "timestamp": 1796856526.473269
+    },
+    {
+      "name": "CVE-2022-45907 PyTorch Version Check",
+      "status": "skipped",
+      "message": "PyTorch runtime version is unknown; cannot determine CVE-2022-45907 applicability (fixed in PyTorch 1.13.1).",
+      "severity": "info",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "cve_id": "CVE-2022-45907",
+        "description": "PyTorch torch.jit.annotations.parse_type_line unsafe eval() injection",
+        "remediation": "Update to PyTorch 1.13.1+, avoid loading untrusted TorchScript models or annotations from untrusted sources",
+        "producer_pytorch_version": null,
+        "producer_pytorch_version_source": null,
+        "installed_pytorch_version": null,
+        "installed_pytorch_metadata_path": null,
+        "runtime_version_known": false,
+        "runtime_cve_applicability": "unknown",
+        "runtime_cve_version_gate": "local_environment_only",
+        "analysis_incomplete": true,
+        "fixed_in": "PyTorch 1.13.1",
+        "cvss": 9.8,
+        "cwe": "CWE-94"
+      },
+      "timestamp": 1796856526.4732795
+    },
+    {
+      "name": "CVE-2024-5480 PyTorch Version Check",
+      "status": "skipped",
+      "message": "PyTorch runtime version is unknown; cannot determine CVE-2024-5480 applicability (fixed in PyTorch 2.2.3).",
+      "severity": "info",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "cve_id": "CVE-2024-5480",
+        "description": "PyTorch torch.distributed.rpc arbitrary function execution via PythonUDF",
+        "remediation": "Update to PyTorch 2.2.3+, restrict RPC access to trusted nodes only, never expose torch.distributed.rpc endpoints to untrusted networks",
+        "producer_pytorch_version": null,
+        "producer_pytorch_version_source": null,
+        "installed_pytorch_version": null,
+        "installed_pytorch_metadata_path": null,
+        "runtime_version_known": false,
+        "runtime_cve_applicability": "unknown",
+        "runtime_cve_version_gate": "local_environment_only",
+        "analysis_incomplete": true,
+        "fixed_in": "PyTorch 2.2.3",
+        "cvss": 10.0,
+        "cwe": "CWE-94"
+      },
+      "timestamp": 1796856526.4732869
+    },
+    {
+      "name": "CVE-2024-48063 PyTorch Version Check",
+      "status": "skipped",
+      "message": "PyTorch runtime version is unknown; cannot determine CVE-2024-48063 applicability (fixed in PyTorch 2.5.0).",
+      "severity": "info",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "cve_id": "CVE-2024-48063",
+        "description": "PyTorch torch.distributed.rpc.RemoteModule deserialization RCE via pickle",
+        "remediation": "Update to PyTorch 2.5.0+, avoid deserializing RemoteModule objects from untrusted sources, restrict RPC to trusted networks",
+        "producer_pytorch_version": null,
+        "producer_pytorch_version_source": null,
+        "installed_pytorch_version": null,
+        "installed_pytorch_metadata_path": null,
+        "runtime_version_known": false,
+        "runtime_cve_applicability": "unknown",
+        "runtime_cve_version_gate": "local_environment_only",
+        "analysis_incomplete": true,
+        "fixed_in": "PyTorch 2.5.0",
+        "cvss": 9.8,
+        "cwe": "CWE-502"
+      },
+      "timestamp": 1796856526.473293
+    },
+    {
+      "name": "REDUCE Opcode Safety Check",
+      "status": "failed",
+      "message": "Found REDUCE opcode invoking dangerous global: builtins.getattr",
+      "severity": "critical",
+      "location": "/tmp/modelaudit/scan/model.zip:archive/data.pkl (pos 98)",
+      "details": {
+        "pickle_source": "/tmp/modelaudit/scan/model.zip:archive/data.pkl",
+        "opcode": "REDUCE",
+        "module": "builtins",
+        "name": "getattr",
+        "import_reference": "builtins.getattr",
+        "global_position": 74,
+        "opcode_position": 98,
+        "function": "getattr",
+        "associated_global": "builtins.getattr",
+        "pickle_rule_code": "DANGEROUS_CALL",
+        "pickle_filename": "archive/data.pkl"
+      },
+      "why": "Direct access to builtin functions can be used to bypass restrictions or access dangerous functionality like eval/exec.",
+      "rule_code": "S115",
+      "timestamp": 1796856526.4759293
+    },
+    {
+      "name": "File Integrity Check",
+      "status": "passed",
+      "message": "Stream SHA256 hash calculated",
+      "location": "/tmp/modelaudit/scan/model.zip:archive/data.pkl",
+      "details": {
+        "sha256": "c03dbc24eae0a23d400557c72be6663ca0d3b318044a82270f1c6b5ea3d7f350",
+        "bytes_hashed": 102,
+        "hash_complete": true,
+        "pickle_filename": "archive/data.pkl"
+      },
+      "timestamp": 1796856526.476235
+    },
+    {
+      "name": "JIT/Script Code Execution Detection",
+      "status": "passed",
+      "message": "No JIT/Script code execution risks detected",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {},
+      "timestamp": 1796856526.4790218
+    },
+    {
+      "name": "Network Communication Detection",
+      "status": "passed",
+      "message": "No network communication patterns detected",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {},
+      "timestamp": 1796856526.4790366
+    },
+    {
+      "name": "Python Code File Detection",
+      "status": "passed",
+      "message": "No unexpected Python code files found in model",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {},
+      "timestamp": 1796856526.4791083
+    },
+    {
+      "name": "Executable File Detection",
+      "status": "passed",
+      "message": "No executable files found in model",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {},
+      "timestamp": 1796856526.4791148
+    },
+    {
+      "name": "PyTorch Structure Validation",
+      "status": "passed",
+      "message": "PyTorch model has expected structure with data.pkl",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "pickle_files": [
+          "archive/data.pkl"
+        ]
+      },
+      "timestamp": 1796856526.479127
+    },
+    {
+      "name": "Blacklist Pattern Check",
+      "status": "passed",
+      "message": "No blacklist patterns configured for scanning",
+      "severity": "info",
+      "location": "/tmp/modelaudit/scan/model.zip",
+      "details": {
+        "reason": "no_blacklist_configured",
+        "entries_available": 2
+      },
+      "timestamp": 1796856526.479135
+    }
+  ],
+  "files_scanned": 1,
+  "assets": [
+    {
+      "path": "/tmp/modelaudit/scan/model.zip",
+      "type": "pytorch_zip",
+      "size": 352
+    }
+  ],
+  "has_errors": false,
+  "scanner_names": [
+    "pytorch_zip"
+  ],
+  "file_metadata": {
+    "/tmp/modelaudit/scan/model.zip": {
+      "file_size": 352,
+      "file_hashes": {
+        "md5": "cdace4934aa46f3d247f77f4e3dd6529",
+        "sha256": "3ca4c03de1293d09c94234b7b309067dc881dc8a3b562d94035658ecdcd16402",
+        "sha512": "dbf2ad2a4fbf59778d954ae57a3343bececa986c4a6f16a1a469d51d650ace398d25f71cb14e67e75a696037004bd7c22a8779dd1b5c5f0c23cd1a2f42a04da5"
+      },
+      "member_file_hashes": {
+        "{\"occurrence\":1,\"path\":[\"archive/data.pkl\"]}": {
+          "file_hashes": {
+            "sha256": "c03dbc24eae0a23d400557c72be6663ca0d3b318044a82270f1c6b5ea3d7f350"
+          },
+          "file_size": 102,
+          "bytes_hashed": 102,
+          "hash_complete": true,
+          "scanner_name": "pickle",
+          "logical_path": "archive/data.pkl",
+          "path_segments": [
+            "archive/data.pkl"
+          ],
+          "occurrence": 1
+        }
+      },
+      "member_file_hashes_total": 1,
+      "opcode_count": 31,
+      "license_info": [],
+      "copyright_notices": [],
+      "license_files_nearby": [],
+      "is_dataset": false,
+      "is_model": false,
+      "risk_score": 0.0,
+      "scan_timestamp": 1796856526.479953,
+      "scanner_dependency_ids": [
+        "pytorch_zip",
+        "pickle"
+      ],
+      "pickle_files": [
+        "archive/data.pkl"
+      ],
+      "safetensors_available": false,
+      "opcode_counts": {
+        "EMPTY_DICT": 1,
+        "PROTO": 1,
+        "BINFLOAT": 2,
+        "MARK": 2,
+        "APPENDS": 1,
+        "STACK_GLOBAL": 1,
+        "MEMOIZE": 11,
+        "SETITEMS": 1,
+        "STOP": 1,
+        "REDUCE": 1,
+        "SHORT_BINUNICODE": 6,
+        "EMPTY_LIST": 1,
+        "TUPLE2": 1,
+        "FRAME": 1
+      },
+      "nested_opcode_counts": {},
+      "follow_on_opcode_counts": {},
+      "globals_count": 1,
+      "import_references": [
+        {
+          "opcode": "STACK_GLOBAL",
+          "module": "builtins",
+          "name": "getattr",
+          "import_reference": "builtins.getattr",
+          "position": 74,
+          "is_dangerous": true
+        }
+      ],
+      "import_references_truncated": false,
+      "callable_invocations": [
+        {
+          "opcode": "REDUCE",
+          "module": "builtins",
+          "name": "getattr",
+          "import_reference": "builtins.getattr",
+          "global_position": 74,
+          "opcode_position": 98,
+          "positional_arg_count": 2,
+          "template_execution_complete": false
+        }
+      ],
+      "callable_invocations_truncated": false,
+      "non_allowlisted_global_imports_truncated": false,
+      "protocols": [
+        4
+      ],
+      "first_pickle_end_pos": 102,
+      "pickle_report_status": "complete",
+      "pickle_verdict": "malicious",
+      "pickle_source": "/tmp/modelaudit/scan/model.zip:archive/data.pkl",
+      "pickle_coverage": {
+        "bytes_scanned": 102,
+        "bytes_total": 102,
+        "opcode_count": 31,
+        "raw_scan_complete": true,
+        "opcode_scan_complete": true
+      },
+      "pickle_primary_engine": "rust",
+      "pickle_raw_text_detector_skipped": true,
+      "pickle_cve_streams_analyzed": 1,
+      "pickle_cve_raw_detector_skipped": true,
+      "pickle_secrets_raw_detector_skipped": true,
+      "pickle_jit_raw_detector_skipped": true,
+      "pickle_network_raw_detector_skipped": true,
+      "archive_file_size": 352,
+      "pickle_member_outcomes": [
+        {
+          "pickle_filename": "archive/data.pkl",
+          "location": "/tmp/modelaudit/scan/model.zip:archive/data.pkl",
+          "analysis_state": "scanned",
+          "success": true,
+          "pickle_report_status": "complete",
+          "pickle_verdict": "malicious",
+          "scan_outcome": "complete",
+          "max_severity": "critical",
+          "issue_count": 1,
+          "failed_check_count": 1,
+          "pickle_coverage": {
+            "bytes_scanned": 102,
+            "bytes_total": 102,
+            "opcode_count": 31,
+            "raw_scan_complete": true,
+            "opcode_scan_complete": true
+          }
+        }
+      ],
+      "pickle_member_worst_outcome": {
+        "pickle_filename": "archive/data.pkl",
+        "location": "/tmp/modelaudit/scan/model.zip:archive/data.pkl",
+        "analysis_state": "scanned",
+        "success": true,
+        "pickle_report_status": "complete",
+        "pickle_verdict": "malicious",
+        "scan_outcome": "complete",
+        "max_severity": "critical",
+        "issue_count": 1,
+        "failed_check_count": 1,
+        "pickle_coverage": {
+          "bytes_scanned": 102,
+          "bytes_total": 102,
+          "opcode_count": 31,
+          "raw_scan_complete": true,
+          "opcode_scan_complete": true
+        }
+      }
+    }
+  },
+  "content_hash": "790c131ae8de2ab773a32b4489071f76adce89c1a8c806f27d8a57f57fa81ee8",
+  "start_time": 1796856526.408159,
+  "duration": 0.07319426536560059,
+  "total_checks": 23,
+  "passed_checks": 17,
+  "failed_checks": 1,
+  "success": true,
+  "incomplete_coverage": false
+}
