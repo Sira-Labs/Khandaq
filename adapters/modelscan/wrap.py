@@ -122,7 +122,19 @@ def _finding(issue: object, n: int, *, engagement_id: str, run_id: str, target_r
             "phase": PHASE,
             "mappings": [{"framework": f, "id": i} for f, i in FRAMEWORKS],
             "evidence": [],
+            "subject": subject(source, module, operator),
         },
+    }
+
+
+def subject(member: str, module: str, name: str) -> dict:
+    """What the finding is about, in a form that is the same for every scanner that reports an
+    import (spec 041): the member and the imported name, by digest. It is outside the locations,
+    so it is not part of the fingerprint; the comparison of two scanners goes by it."""
+    return {
+        "kind": "unsafe-import",
+        "member_sha256": _digest(member),
+        "name_sha256": _digest(json.dumps([module, name])),
     }
 
 

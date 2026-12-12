@@ -519,6 +519,21 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       the image is pinned (81 lines), most of them cloud clients the tool installs and never
       uses here. Not done: no run on a Docker host. Next in the sprint: the consensus of the
       two scanners, then AI-BOM.
+- [x] S9-6 — spec 041 what both model scanners report and what only one does (nightly run of
+      2026-12-12, UTC): `GET …/targets/{id}/scanner-consensus` compares the latest succeeded
+      run of each scanner on a model and lists every subject as `all`, `only` or
+      `unconfirmed`, plus the findings with nothing to compare them to. Decisions: a read-only
+      view, not a merge: the equivalence table (ADR-0013) would have re-fingerprinted stored
+      ModelScan findings and needed a migration, and a merged finding hides exactly what the
+      assessor wants to see, which tool said what; both wrappers now emit
+      `x-khandaq.subject` (member and `[module, name]`, by digest) outside the locations, so
+      no fingerprint moves and the two tools match on digests, never on the cut names they
+      show; one scanner without a succeeded run makes every subject `unconfirmed`, because
+      the other's silence means nothing; findings stored before this spec have no subject
+      and show as not comparable until the scanner runs again; scanners are found in the
+      registry (offline, model only, phase 08), so a third needs no change here. Not done:
+      the view in the console and in the report (next), merging by equivalence (later, if
+      wanted).
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 

@@ -10,11 +10,12 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 
+from .. import consensus
 from ..deps import EngagementAccess, require_engagement_role
-from ..models import Finding, Run
+from ..models import Finding, Run, Target
 from ..runs import RunError
 from ..runs import create_run as create_run_service
-from ..schemas import FindingOut, RunCreate, RunOut
+from ..schemas import FindingOut, RunCreate, RunOut, ScannerConsensusOut
 
 router = APIRouter(prefix="/api/engagements", tags=["runs"])
 
@@ -77,3 +78,20 @@ def findings_inbox(
         stmt = stmt.where(Finding.severity == severity)
     rows = access.session.scalars(stmt.order_by(Finding.created_at.desc())).all()
     return [_to_finding_out(f) for f in rows]
+
+
+@router.get(
+    "/{engagement_id}/targets/{target_id}/scanner-consensus", response_model=ScannerConsensusOut
+)
+def scanner_consensus(
+    target_id: str,
+    access: EngagementAccess = Depends(require_engagement_role()),
+) -> consensus.Consensus:
+    """What both model scanners report about this target, and what only one does (spec 041).
+    Read-only: it compares stored findings and changes none."""
+    target = access.session.get(Target, target_id)
+    if target is None or target.engagement_id != access.engagement.id:
+        raise HTTPException(404, "target not found in this engagement")
+    if target.type != "model_artifact":
+        raise HTTPException(409, "scanners are compared on a model_artifact target only")
+    return consensus.consensus(access.session, target)
