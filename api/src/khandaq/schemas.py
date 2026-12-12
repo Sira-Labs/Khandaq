@@ -148,6 +148,36 @@ class FindingOut(BaseModel):
     also_found_by: list[str] = Field(default_factory=list)
 
 
+class ScannerRunOut(BaseModel):
+    """A scanner and its latest succeeded run on the target, if it has one (spec 041)."""
+
+    model_config = ConfigDict(from_attributes=True)
+    adapter: str
+    run_id: str | None
+    adapter_version: str | None
+    ended_at: dt.datetime | None
+
+
+class ConsensusSubjectOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    member: str
+    name: str
+    reported_by: dict[str, dict[str, str]]
+    agreement: str  # all | only | unconfirmed
+
+
+class ScannerConsensusOut(BaseModel):
+    """What both model scanners report about a target, and what only one does (spec 041)."""
+
+    model_config = ConfigDict(from_attributes=True)
+    target_id: str
+    scanners: list[ScannerRunOut]
+    complete: bool
+    subjects: list[ConsensusSubjectOut]
+    not_comparable: list[dict[str, str | None]]
+    summary: dict[str, Any]
+
+
 class AuditOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str

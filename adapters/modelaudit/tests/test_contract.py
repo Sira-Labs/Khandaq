@@ -8,6 +8,7 @@ tests need neither ModelAudit nor the samples.
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -129,6 +130,51 @@ def test_names_that_look_alike_when_shown_stay_two_findings():
     a, b = _parse(report)
     assert _where(a) == _where(b)  # cut at the same place
     assert json.dumps(a["locations"]) != json.dumps(b["locations"])  # the digests differ
+
+
+def test_a_finding_names_its_subject():
+    """Spec 041: what the finding is about, by digest, outside the locations."""
+    (finding,) = _parse(_fixture("flagged-archive"))
+    subject = finding["x-khandaq"]["subject"]
+    assert subject == {
+        "kind": "unsafe-import",
+        "member_sha256": hashlib.sha256(b"model.zip:archive/data.pkl").hexdigest(),
+        "name_sha256": hashlib.sha256(json.dumps(["builtins", "getattr"]).encode()).hexdigest(),
+    }
+    assert "subject" not in json.dumps(finding["locations"])
+    jsonschema.validate(finding, SCHEMA)
+
+
+def test_both_scanners_name_the_same_subject_for_the_same_import():
+    """The comparison of the two scanners goes by the subject (spec 041). Both tools were run
+    on the same synthetic samples; their recorded reports must give equal subjects."""
+    spec = importlib.util.spec_from_file_location(
+        "modelscan_wrap_for_subject", REPO / "adapters/modelscan/wrap.py"
+    )
+    modelscan = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modelscan)
+    for name in ("flagged-pickle", "flagged-archive"):
+        theirs = modelscan.parse_report(
+            (REPO / "adapters/modelscan/fixtures" / f"{name}.json").read_text(),
+            engagement_id="eng_1",
+            run_id="run_1",
+            target_ref=DIGEST,
+        )
+        (ours,) = _parse(_fixture(name))
+        assert [f["x-khandaq"]["subject"] for f in theirs] == [ours["x-khandaq"]["subject"]]
+        # Two findings all the same: each tool keeps its own rule, location and fingerprint.
+        assert theirs[0]["rule_id"] != ours["rule_id"]
+
+
+def test_an_issue_without_a_module_and_name_has_no_subject():
+    by_rule = {f["rule_id"]: f for f in _parse(_fixture("flagged-array"))}
+    assert "subject" not in by_rule["modelaudit.numpy_check"]["x-khandaq"]
+    assert "subject" in by_rule["modelaudit.S115"]["x-khandaq"]
+    report = _fixture("flagged-pickle")
+    report["issues"][0]["details"]["name"] = "  "
+    assert "subject" not in _parse(report)[0]["x-khandaq"]
+    report["issues"][0]["details"] = "text"
+    assert "subject" not in _parse(report)[0]["x-khandaq"]
 
 
 def _changed(name: str, **changes) -> dict:

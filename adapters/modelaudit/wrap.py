@@ -128,6 +128,7 @@ def _finding(
     details = issue.get("details")
     reference = details.get("import_reference") if isinstance(details, dict) else None
     named = reference if isinstance(reference, str) and reference.strip() else rule
+    about = _subject(source, details)
     where = shown_path(source, 120)
     return {
         "schema": "khandaq.finding/2",
@@ -163,7 +164,25 @@ def _finding(
             "phase": PHASE,
             "mappings": [{"framework": f, "id": i} for f, i in FRAMEWORKS],
             "evidence": [],
+            **({"subject": about} if about else {}),
         },
+    }
+
+
+def _subject(member: str, details: object) -> dict | None:
+    """What the finding is about, in a form that is the same for every scanner that reports an
+    import (spec 041): the member and the imported name, by digest. Only for an issue that names
+    a module and a name; ModelAudit's other checks have no counterpart in another scanner. It is
+    outside the locations, so it is not part of the fingerprint."""
+    if not isinstance(details, dict):
+        return None
+    module, name = details.get("module"), details.get("name")
+    if not all(isinstance(part, str) and part.strip() for part in (module, name)):
+        return None
+    return {
+        "kind": "unsafe-import",
+        "member_sha256": _digest(member),
+        "name_sha256": _digest(json.dumps([module, name])),
     }
 
 

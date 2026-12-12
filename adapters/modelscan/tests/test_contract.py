@@ -135,6 +135,19 @@ def test_recorded_reports_become_schema_valid_findings(name, where):
     ]
 
 
+def test_a_finding_names_its_subject():
+    """Spec 041: what the finding is about, by digest, in a form another scanner can give too.
+    It is outside the locations, so no fingerprint depends on it."""
+    (finding,) = _parse(_fixture("flagged-archive"))
+    assert finding["x-khandaq"]["subject"] == {
+        "kind": "unsafe-import",
+        "member_sha256": hashlib.sha256(b"model.zip:archive/data.pkl").hexdigest(),
+        "name_sha256": hashlib.sha256(json.dumps(["builtins", "getattr"]).encode()).hexdigest(),
+    }
+    assert "subject" not in json.dumps(finding["locations"])
+    jsonschema.validate(finding, SCHEMA)
+
+
 def test_a_clean_report_has_no_findings():
     report = _fixture("clean-pickle")
     assert report["summary"]["scanned"]["scanned_files"] == ["model.pkl"]  # it was scanned
