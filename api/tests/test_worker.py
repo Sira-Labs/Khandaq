@@ -655,6 +655,51 @@ def test_an_ending_that_recovery_wrote_is_not_written_over(env, monkeypatch):
     assert "run.failed" not in _actions(db, run["id"])  # the worker added none of its own
 
 
+def test_a_late_success_does_not_write_over_an_ending_that_recovery_wrote(env):
+    """The same for a success. A worker whose hold was lost can come back with the tool's result
+    after recovery has ended the run. The result is recorded only for a run that is still
+    `running`, decided under the row lock: no evidence is sealed behind the recorded ending, no
+    finding is stored, and the trail gets no second terminal entry."""
+    from khandaq import runs
+
+    client, db, _ = env
+    eng_id, tid = _engagement(client, "late success")
+    run = _queue(client, eng_id, tid)
+    _running(db, run["id"])
+
+    class LateRunner(FakeRunner):
+        def run(self, request: dict) -> dict:
+            result = super().run(request)
+            with db.begin() as conn:  # what recovery records while this worker is away
+                conn.execute(
+                    text(
+                        "UPDATE runs SET state = 'failed', ended_at = now(), "
+                        "reject_reason = 'the worker lost the run' WHERE id = :r"
+                    ),
+                    {"r": run["id"]},
+                )
+            return result
+
+    def counts() -> tuple[int, int]:
+        with db.connect() as conn:
+            return tuple(
+                conn.execute(
+                    text(f"SELECT count(*) FROM {table} WHERE engagement_id = :e"), {"e": eng_id}
+                ).scalar_one()
+                for table in ("evidence", "findings")
+            )
+
+    before = counts()
+    runner = LateRunner()
+    with Session(db) as session:
+        after = runs.execute_run(session, run["id"], runner=runner)
+        assert after.state == "failed" and after.reject_reason == "the worker lost the run"
+    assert len(runner.requests) == 1  # the tool did run; its result came too late
+    assert counts() == before
+    actions = _actions(db, run["id"])
+    assert "run.succeeded" not in actions and "run.failed" not in actions
+
+
 def test_leftovers_are_audited_once_by_worker_and_recovery_together(env):
     """A run whose containers could not be removed is audited as `run.cleanup_failed` once,
     whoever comes first: the worker that ran it, or recovery when the worker's hold was lost."""

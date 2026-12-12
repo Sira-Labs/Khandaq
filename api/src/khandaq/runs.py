@@ -716,6 +716,22 @@ def _execute(
         return _fail(session, eng_id, run_id, redact(f"adapter failed: {exc}", credential), actor)
 
     try:
+        # A success is recorded only for a run that is still `running`, decided under its row
+        # lock as a failure is (`_fail`) and as recovery decides: a worker that lost its hold
+        # and came back late may find the run ended by recovery. That ending and its one audit
+        # entry stand, and nothing of this run is sealed as evidence behind it. The row lock is
+        # taken before the engagement lock, the order recovery uses, and kept until the commit.
+        locked = session.get(Run, run_id, with_for_update=True, populate_existing=True)
+        if locked is None:  # pragma: no cover - the running row was committed before execution
+            raise LookupError(f"run {run_id} vanished before its result could be recorded")
+        if locked.state != "running":
+            session.rollback()
+            log.error(
+                "run %s was already ended (%s); its result here is not recorded",
+                run_id,
+                locked.state,
+            )
+            return locked
         result = _persist_results(session, eng_id, run_id, target_id, artifacts)
         run.state = "succeeded"
         run.ended_at = _now()
