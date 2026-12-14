@@ -542,6 +542,8 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       does not know is shown as it is; with `complete: false` the notice stands first and no
       counts are shown, because they would read as a result; the comparison is read again
       when a run finishes (the runs panel invalidates it with the ledger and the findings);
+      a run counts as finished when the panel first sees it final, not when it leaves the
+      active set, because a quick scanner run is never seen queued (review of #112);
       the report is left out on purpose: it is pinned to the ledger and re-verified (spec
       013), so adding a section is reviewed on its own. Next in the sprint: the comparison
       in the exported report, then AI-BOM.

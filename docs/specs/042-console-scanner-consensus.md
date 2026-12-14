@@ -44,7 +44,9 @@ picture is not a comparison yet because one scanner has not run.
 3. **Empty is said, not left blank.** With both scanners run and no subject: "Both scanners ran
    and neither reports an import." With no run at all, only the notice.
 4. **It follows the runs.** When a run of the engagement reaches a final state, the comparison
-   is read again (the runs panel already refreshes the ledger and the findings then).
+   is read again (the runs panel already refreshes the ledger and the findings then). A run
+   counts when the panel first sees it final, also when it was never seen queued or running; the
+   runs already final on the first load do not count.
 5. **Text from a model is text.** Member and name come from the scanned file (cleaned and cut
    by the adapters, spec 036). They are rendered as text, never as markup.
 6. **Errors are shown per target.** A failed request shows the API's message for that target;

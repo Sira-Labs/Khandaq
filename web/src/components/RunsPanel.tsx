@@ -43,13 +43,17 @@ export function RunsPanel({ engagementId }: { engagementId: string }) {
   });
 
   // A run reaching a final state sealed evidence and stored findings: refresh what shows them.
-  const active = useRef<Set<string>>(new Set());
+  // The gate is "a final run this panel has not yet seen as final", not "an active run left the
+  // active set": a quick run can be final in the first response after its creation. The first
+  // load of an engagement only records what is already final, so mounting refetches nothing.
+  const settled = useRef<{ engagementId: string; ids: Set<string> } | null>(null);
   useEffect(() => {
     if (!runs.data) return;
-    const now = new Set(runs.data.filter((r) => ACTIVE.has(r.state)).map((r) => r.id));
-    const finished = [...active.current].some((id) => !now.has(id));
-    active.current = now;
-    if (finished) {
+    const final = new Set(runs.data.filter((r) => !ACTIVE.has(r.state)).map((r) => r.id));
+    const before = settled.current?.engagementId === engagementId ? settled.current.ids : null;
+    settled.current = { engagementId, ids: final };
+    if (before === null) return;
+    if ([...final].some((id) => !before.has(id))) {
       qc.invalidateQueries({ queryKey: ["ledger", engagementId] });
       qc.invalidateQueries({ queryKey: ["findings", engagementId] });
       qc.invalidateQueries({ queryKey: ["consensus", engagementId] }); // spec 042
