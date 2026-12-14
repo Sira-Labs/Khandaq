@@ -52,6 +52,7 @@ export function RunsPanel({ engagementId }: { engagementId: string }) {
     if (finished) {
       qc.invalidateQueries({ queryKey: ["ledger", engagementId] });
       qc.invalidateQueries({ queryKey: ["findings", engagementId] });
+      qc.invalidateQueries({ queryKey: ["consensus", engagementId] }); // spec 042
     }
   }, [runs.data, qc, engagementId]);
 

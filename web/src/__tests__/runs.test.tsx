@@ -92,6 +92,8 @@ describe("Runs panel (spec 015)", () => {
       expect(listRuns).toHaveBeenCalledTimes(2);
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["ledger", "eng_1"] });
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["findings", "eng_1"] });
+      // The scanner comparison is taken from the runs' findings (spec 042).
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["consensus", "eng_1"] });
 
       // Nothing can change any more: no further requests, however long the page stays open.
       await act(async () => {
