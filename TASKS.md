@@ -534,6 +534,21 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       registry (offline, model only, phase 08), so a third needs no change here. Not done:
       the view in the console and in the report (next), merging by equivalence (later, if
       wanted).
+- [x] S9-7 — spec 042 the scanner comparison in the console (nightly run of 2026-12-14, UTC):
+      the engagement page shows, per `model_artifact` target, which scanner has run, each
+      subject with the severity each scanner reports and the API's agreement, the findings
+      that cannot be compared and the counts. Web only; no API change. Decisions: the
+      agreement shown is the API's field, never derived from the columns, and one the console
+      does not know is shown as it is; with `complete: false` the notice stands first and no
+      counts are shown, because they would read as a result; the comparison is read again
+      when a run finishes (the runs panel invalidates it with the ledger and the findings);
+      the report is left out on purpose: it is pinned to the ledger and re-verified (spec
+      013), so adding a section is reviewed on its own. Next in the sprint: the comparison
+      in the exported report, then AI-BOM.
+- 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
+      (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
+      1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,
+      vite 8.4.2); each green on the current base.
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 
