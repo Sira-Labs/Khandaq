@@ -249,6 +249,40 @@ export interface Adapter {
   inputs?: string[];
 }
 
+/** A scanner and its latest succeeded run on a model target, if it has one (spec 041). */
+export interface ScannerRun {
+  adapter: string;
+  run_id: string | null;
+  adapter_version: string | null;
+  ended_at: string | null;
+}
+
+export interface ConsensusSubject {
+  member: string;
+  name: string;
+  reported_by: Record<string, { finding_id: string; severity: string }>;
+  /** `all`, `only` or `unconfirmed`: the API's verdict, shown as it is (spec 042). */
+  agreement: string;
+}
+
+export interface NotComparable {
+  adapter: string;
+  finding_id: string;
+  rule_id: string | null;
+  severity: string;
+  title: string | null;
+}
+
+/** What both model scanners report about a target, and what only one does (spec 041). */
+export interface ScannerConsensus {
+  target_id: string;
+  scanners: ScannerRun[];
+  complete: boolean;
+  subjects: ConsensusSubject[];
+  not_comparable: NotComparable[];
+  summary: { agreed: number; only: Record<string, number>; not_comparable: Record<string, number> };
+}
+
 export interface Campaign {
   id: string;
   engagement_id: string;
@@ -391,6 +425,9 @@ export const api = {
   listFindings: (id: string, severity?: string) =>
     request<Finding[]>("GET", `/engagements/${id}/findings${severity ? `?severity=${severity}` : ""}`),
   listAdapters: () => request<Adapter[]>("GET", "/adapters"),
+  /** Read-only (spec 041): the two model scanners' latest runs on a target, compared. */
+  scannerConsensus: (id: string, targetId: string) =>
+    request<ScannerConsensus>("GET", `/engagements/${id}/targets/${targetId}/scanner-consensus`),
   /** The scope pre-flight; with an adapter it also checks the adapter can honour the RoE. */
   scopeCheck: (id: string, targetId: string, params: RunParams = {}, adapter?: string) =>
     request<{ allowed: boolean; reason: string | null }>("POST", `/engagements/${id}/scope-check`, {

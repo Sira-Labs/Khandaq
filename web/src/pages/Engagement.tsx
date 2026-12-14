@@ -5,6 +5,7 @@ import { api, type Adapter, type RunParams } from "../api";
 import { CampaignsPanel } from "../components/CampaignsPanel";
 import { ReportPanel } from "../components/ReportPanel";
 import { RunsPanel } from "../components/RunsPanel";
+import { ScannerConsensusPanel } from "../components/ScannerConsensusPanel";
 import { SetupPanel } from "../components/SetupPanel";
 import { adapterInputs, datasetTargets, launcherTargetLabel, targetsFor } from "../launcher";
 import { navigate } from "../router";
@@ -243,6 +244,8 @@ export function Engagement({ engagementId }: { engagementId: string }) {
           )}
         </div>
       </section>
+
+      <ScannerConsensusPanel engagementId={engagementId} targets={targets.data ?? []} />
 
       <CampaignsPanel engagementId={engagementId} />
 
