@@ -27,6 +27,15 @@ vi.mock("../api", async (orig) => {
       listCampaigns: vi.fn(async () => []),
       ledger: vi.fn(async () => ({ root: null, verify: { ok: true } })),
       scopeCheck: vi.fn(),
+      // The page also shows the scanner comparison for its model targets (spec 042).
+      scannerConsensus: vi.fn(async (_e: string, targetId: string) => ({
+        target_id: targetId,
+        scanners: [],
+        complete: false,
+        subjects: [],
+        not_comparable: [],
+        summary: { agreed: 0, only: {}, not_comparable: {} },
+      })),
       listAdapters: vi.fn(async () => [
         { name: "echo", version: "0.1.0", phases: [], frameworks: [], builtin: true, paces_requests: true, offline: false, inputs: [] },
         { name: "garak", version: "0.17.0", phases: [], frameworks: [], builtin: false, paces_requests: false, offline: false, inputs: [] },

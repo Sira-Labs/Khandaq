@@ -92,6 +92,8 @@ describe("Runs panel (spec 015)", () => {
       expect(listRuns).toHaveBeenCalledTimes(2);
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["ledger", "eng_1"] });
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["findings", "eng_1"] });
+      // The scanner comparison is taken from the runs' findings (spec 042).
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["consensus", "eng_1"] });
 
       // Nothing can change any more: no further requests, however long the page stays open.
       await act(async () => {
@@ -101,6 +103,41 @@ describe("Runs panel (spec 015)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("refreshes for a run first seen already final, but not for the runs present on mount", async () => {
+    const { api } = await import("../api");
+    const listRuns = vi.mocked(api.listRuns);
+    listRuns.mockReset();
+    const done = { ...base, state: "succeeded", started_at: "2026-10-03T10:00:00Z", ended_at: "2026-10-03T10:00:09Z" };
+    listRuns.mockResolvedValueOnce([done]);
+    // A quick run: created and finished between two reads, so it is never seen queued or running.
+    listRuns.mockResolvedValue([done, { ...done, id: "run_quick", state: "failed" }]);
+    const { RunsPanel } = await import("../components/RunsPanel");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <RunsPanel engagementId="eng_1" />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("succeeded")).toBeInTheDocument();
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
+
+    // What the launcher does after creating a run.
+    await act(async () => {
+      await qc.refetchQueries({ queryKey: ["runs", "eng_1"] });
+    });
+    expect(await screen.findByText("failed")).toBeInTheDocument();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["ledger", "eng_1"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["findings", "eng_1"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["consensus", "eng_1"] });
+
+    // The same list again changes nothing.
+    invalidate.mockClear();
+    await act(async () => {
+      await qc.refetchQueries({ queryKey: ["runs", "eng_1"] });
+    });
+    expect(invalidate).not.toHaveBeenCalled();
   });
 
   it("formats durations and leaves unfinished runs without one", async () => {
