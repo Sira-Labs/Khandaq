@@ -87,6 +87,10 @@ def test_report_json(client):
     assert "owasp-llm-2026:LLM01" in fw and "owasp-llm-2026:LLM02" in fw
     assert body["evidence"]["root"] is not None
     assert body["evidence"]["verify"]["ok"] is True
+    # No stored model in this engagement: nothing to compare, and no section (spec 043).
+    assert body["scanner_consensus"] == []
+    page = client.get(f"/api/engagements/{eng_id}/report.html", headers=OWNER).text
+    assert "Model scanners compared" not in page
 
 
 def test_report_html_escaped(client):

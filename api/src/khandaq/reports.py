@@ -1,10 +1,11 @@
-"""Engagement report builder (specs 011 and 013).
+"""Engagement report builder (specs 011, 013 and 043).
 
 Assembles canonical findings into a management summary + technical report, pins the evidence-ledger
 root and the entry count it covers (ADR-0007), and produces a MITRE ATLAS Navigator layer via the
 Rust core. Offers JSON and a self-contained HTML rendering (finding text is untrusted, so it is
 escaped). Every export is audited with the pin it issued, and a pin taken from an exported report
-can be re-verified against the current chain.
+can be re-verified against the current chain. For stored models it carries the comparison of
+the model scanners as the API answers it (spec 043): the report derives no verdict of its own.
 """
 
 from __future__ import annotations
@@ -18,10 +19,11 @@ import khandaq_core as kc
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit
+from . import audit, consensus
 from . import ledger as ledger_svc
 from .mapping_overlay import table_in_effect
-from .models import AuditLog, Engagement, Finding, User
+from .models import AuditLog, Engagement, Finding, Target, User
+from .schemas import ScannerConsensusOut
 
 EXPORT_ACTION = "report.exported"
 
@@ -82,7 +84,30 @@ def build_report(session: Session, engagement: Engagement) -> dict:
         "findings": finding_views,
         # The table versions the framework ids refer to (spec 020).
         "mapping_tables": _mapping_tables(findings),
+        "scanner_consensus": _scanner_consensus(session, engagement.id),
     }
+
+
+def _scanner_consensus(session: Session, engagement_id: str) -> list[dict]:
+    """The comparison of the model scanners for every stored model of the engagement, exactly as
+    the API answers it per target (spec 041), plus the model's digest. A model no scanner ran on
+    is listed too: left out, it would read as "nothing found"."""
+    models = session.scalars(
+        select(Target)
+        .where(Target.engagement_id == engagement_id, Target.type == "model_artifact")
+        .order_by(Target.created_at, Target.id)
+    ).all()
+    entries = []
+    for target in models:
+        answer = ScannerConsensusOut.model_validate(consensus.consensus(session, target))
+        digest = (target.spec or {}).get("digest")
+        entries.append(
+            {
+                "digest": digest if isinstance(digest, str) else None,
+                **answer.model_dump(mode="json"),
+            }
+        )
+    return entries
 
 
 def _mapping_tables(findings: list[Finding]) -> dict:
@@ -161,6 +186,82 @@ def navigator_layer(session: Session, engagement: Engagement) -> dict:
     return json.loads(kc.navigator(json.dumps(bodies)))
 
 
+def _agreement_label(subject: dict) -> str:
+    """The API's agreement in the console's words (spec 042); an unknown one is shown as it is."""
+    if subject["agreement"] == "all":
+        return "both"
+    if subject["agreement"] == "only":
+        return "only " + ", ".join(sorted(subject["reported_by"]))
+    return str(subject["agreement"])
+
+
+def _render_consensus(entries: list[dict]) -> str:
+    """The model scanners compared (spec 043). Member, name, title and rule id come from the
+    scanned file or the tool: every value is escaped."""
+    if not entries:
+        return ""
+    esc = html.escape
+    out = [
+        "<h2>Model scanners compared</h2>",
+        "<p>The latest succeeded run of each scanner on a stored model: what both report, "
+        "and what only one does.</p>",
+    ]
+    for entry in entries:
+        names = [s["adapter"] for s in entry["scanners"]]
+        out.append(f"<h3>Model <code>{esc(entry.get('digest') or entry['target_id'])}</code></h3>")
+        out.append("<ul>")
+        for s in entry["scanners"]:
+            if s["run_id"]:
+                ran = f" {esc(s['adapter_version'] or '')}, scanned {esc(s['ended_at'] or '—')}"
+            else:
+                ran = ": no succeeded run"
+            out.append(f"<li>{esc(s['adapter'])}{ran}</li>")
+        out.append("</ul>")
+        if not entry["complete"]:
+            missing = [s["adapter"] for s in entry["scanners"] if not s["run_id"]]
+            who = " and ".join(esc(m) for m in missing) or "a scanner"
+            verb = "have" if len(missing) > 1 else "has"
+            out.append(
+                f"<p><strong>Not a comparison yet:</strong> {who} {verb} no succeeded run on "
+                "this model. What one scanner does not report means nothing until it has run.</p>"
+            )
+        elif not entry["subjects"]:
+            out.append("<p>Both scanners ran and neither reports an import.</p>")
+        if entry["subjects"]:
+            head = "".join(f"<th>{esc(n)}</th>" for n in names)
+            out.append(f"<table><tr><th>member</th><th>name</th>{head}<th>agreement</th></tr>")
+            for subject in entry["subjects"]:
+                cells = "".join(
+                    f"<td>{esc(subject['reported_by'].get(n, {}).get('severity', '—'))}</td>"
+                    for n in names
+                )
+                out.append(
+                    f"<tr><td>{esc(subject['member'])}</td><td>{esc(subject['name'])}</td>"
+                    f"{cells}<td>{esc(_agreement_label(subject))}</td></tr>"
+                )
+            out.append("</table>")
+        if entry["not_comparable"]:
+            out.append(
+                "<p>Not comparable (one scanner's own check, or a finding from before the "
+                "comparison existed):</p><ul>"
+            )
+            for f in entry["not_comparable"]:
+                title = f" — {esc(f['title'])}" if f.get("title") else ""
+                out.append(
+                    f"<li>{esc(f['adapter'] or '?')}: {esc(f.get('rule_id') or '?')} "
+                    f"({esc(f.get('severity') or '?')}){title}</li>"
+                )
+            out.append("</ul>")
+        if entry["complete"]:
+            summary = entry["summary"]
+            only = ", ".join(f"{int(n)} only {esc(a)}" for a, n in summary["only"].items())
+            loose = sum(int(n) for n in summary["not_comparable"].values())
+            out.append(
+                f"<p>{int(summary['agreed'])} reported by both, {only}, {loose} not comparable.</p>"
+            )
+    return "\n".join(out)
+
+
 def render_html(report: dict) -> str:
     e = report["engagement"]
     ev = report["evidence"]
@@ -229,6 +330,7 @@ def render_html(report: dict) -> str:
         "<h2>Findings</h2><table>",
         "<tr><th>severity</th><th>finding</th><th>frameworks</th><th>evidence</th></tr>",
         (find_rows or none4) + "</table>",
+        _render_consensus(report.get("scanner_consensus", [])),
         "<p><em>For authorised security testing only.</em></p></body></html>",
     ]
     return "\n".join(parts)
