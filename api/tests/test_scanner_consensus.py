@@ -523,3 +523,63 @@ def test_the_report_writes_only_its_audit_row(env):
     assert counts() == {**before, "audit_log": before["audit_log"] + 1}
     assert findings() == rows
     assert client.get(f"/api/engagements/{ids['eng']}/ledger", headers=OWNER).json() == ledger
+
+
+def test_a_run_finishing_during_the_export_is_in_both_or_in_neither(env, monkeypatch):
+    """PR #113 review: findings and comparison are read from one snapshot."""
+    from khandaq import reports, runs
+
+    client, db = env
+    ids = _engagement(client, "report: snapshot")
+    _scan(client, db, ids, "modelscan", [reported("modelscan", "os", "popen")])
+    queued = client.post(
+        f"/api/engagements/{ids['eng']}/runs",
+        json={"adapter": "modelaudit", "target_id": ids["model"], "params": {}},
+        headers=OWNER,
+    ).json()["id"]
+    with db.begin() as conn:
+        conn.execute(
+            text("UPDATE runs SET state = 'failed' WHERE state = 'queued' AND id <> :r"),
+            {"r": queued},
+        )
+    read_findings = reports._canonical_findings
+    finished = []
+
+    def findings_then_a_run_finishes(session, engagement_id):
+        rows = read_findings(session, engagement_id)
+        if not finished:  # the second scanner commits between the report's two reads
+            with Session(db) as other:
+                assert runs.claim_next_run(other) == queued
+                runner = ScannerRunner([reported("modelaudit", "numpy", "reconstruct")])
+                finished.append(runs.execute_run(other, queued, runner=runner).state)
+        return rows
+
+    monkeypatch.setattr(reports, "_canonical_findings", findings_then_a_run_finishes)
+    report = _report(client, ids)
+    assert finished == ["succeeded"]
+    entry = report["scanner_consensus"][0]
+    in_report = {f["id"] for f in report["findings"]}
+    referenced = {r["finding_id"] for s in entry["subjects"] for r in s["reported_by"].values()}
+    assert referenced and referenced <= in_report
+    # Neither: the report is of the state before that run.
+    assert entry["complete"] is False and [s["name"] for s in entry["subjects"]] == ["os.popen"]
+    # The next report has it in both.
+    report = _report(client, ids)
+    entry = report["scanner_consensus"][0]
+    assert entry["complete"] is True and len(entry["subjects"]) == 2
+    referenced = {r["finding_id"] for s in entry["subjects"] for r in s["reported_by"].values()}
+    assert referenced <= {f["id"] for f in report["findings"]}
+
+
+def test_the_report_does_not_say_no_import_over_findings_it_cannot_compare(env):
+    client, db = env
+    ids = _engagement(client, "report: nothing comparable")
+    _scan(client, db, ids, "modelscan", [])
+    _scan(client, db, ids, "modelaudit", [])
+    assert "Both scanners ran and neither reports an import." in _report_html(client, ids)
+    # A finding without a subject may be an import stored before subjects existed.
+    _scan(client, db, ids, "modelaudit", [structural("modelaudit", "legacy_import", "high")])
+    page = _report_html(client, ids)
+    assert "Both scanners ran and report nothing that can be compared." in page
+    assert "neither reports an import" not in page
+    assert "<li>modelaudit: modelaudit.legacy_import (high)" in page

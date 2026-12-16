@@ -1,8 +1,8 @@
 # Spec 043 — The scanner comparison in the exported report
 
 Sprint 9, story S9-8. Depends on: 041 (the comparison), 042 (its wording in the console), 011 and
-013 (the report and its pin). Packages: `api/src/khandaq/reports.py`, `api/tests/`, `docs/`. No
-schema change, no migration, no change to the ledger, the audit log or the pin.
+013 (the report and its pin). Packages: `api/src/khandaq/reports.py`, `api/tests/`, `web/src/` (one sentence of
+the panel), `docs/`. No schema change, no migration, no change to the ledger, the audit log or the pin.
 
 ## Goal
 
@@ -45,9 +45,15 @@ ran, so nobody reads one tool's silence as a second opinion.
 3. **A model that was never scanned is listed.** It appears with both scanners at
    `no succeeded run`: a report that leaves it out would read as "nothing found".
 4. **The finding ids are the report's.** A `finding_id` in the comparison is a canonical
-   finding and is in the report's `findings`.
+   finding and is in the report's `findings`. Both are read from one read-only snapshot
+   (a `REPEATABLE READ` transaction of its own), so a run that finishes during the export is
+   in both or in neither. The pin is read as before, on the request's session.
 5. **Text from a model is text.** Member, name, titles and rule ids are escaped in the HTML.
-6. **Invariant.** Building the report reads; apart from the audited export (spec 013) it writes
+6. **Empty is said precisely.** With both scanners run and no subject the HTML says "Both
+   scanners ran and neither reports an import.", unless findings are listed as not comparable:
+   then "Both scanners ran and report nothing that can be compared.", because such a finding
+   may be an import stored before subjects existed. The console says the same (spec 042).
+7. **Invariant.** Building the report reads; apart from the audited export (spec 013) it writes
    nothing. The pin is taken exactly as before and does not cover or depend on the comparison.
 
 ## Acceptance criteria
@@ -60,6 +66,10 @@ ran, so nobody reads one tool's silence as a second opinion.
       model never scanned is listed.
 - [x] An engagement without a model target has `scanner_consensus: []` and no section.
 - [x] Markup in a member, a name or a title appears escaped.
+- [x] A run that finishes while the report is built is in the findings and in the comparison,
+      or in neither.
+- [x] With both scanners run, no subject and a not-comparable finding, neither the report nor
+      the console says that no import was reported.
 - [x] The pin, the export audit entry and re-verification are unchanged (existing tests), and
       the export writes one audit row and nothing else.
 
@@ -67,7 +77,11 @@ ran, so nobody reads one tool's silence as a second opinion.
 
 Integration (`api/tests/test_scanner_consensus.py`, Postgres, fake runner):
 `test_the_report_carries_the_comparison`, `test_the_report_says_when_it_is_not_a_comparison`,
-`test_the_report_shows_model_text_as_text`, `test_the_report_writes_only_its_audit_row`.
+`test_the_report_shows_model_text_as_text`, `test_the_report_writes_only_its_audit_row`,
+`test_a_run_finishing_during_the_export_is_in_both_or_in_neither`,
+`test_the_report_does_not_say_no_import_over_findings_it_cannot_compare`.
+Unit (`web/src/__tests__/scanner-consensus.test.tsx`): `does not say no import when findings
+could not be compared`.
 Integration (`api/tests/test_report.py`): `test_report_json` also checks the empty list and the
 absent section.
 Security: the escaping test; the export's write test.

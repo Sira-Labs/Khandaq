@@ -556,7 +556,12 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       `complete: false` the HTML shows no counts and no verdict; the pin, the export audit
       entry and re-verification are untouched (the pin covers the ledger, not the report
       body, ADR-0007), and a test holds that an export writes its one audit row and nothing
-      else. Next in the sprint: AI-BOM, then the guardrail harness.
+      else; findings and comparison are read from one read-only `REPEATABLE READ` snapshot,
+      so a run finishing during the export is in both or in neither, while the pin is still
+      read on the request's session (review of #113); with no subject but a not-comparable
+      finding, report and console say "nothing that can be compared", not "no import": such
+      a finding may be an import stored before subjects existed (review of #113, spec 042
+      edited). Next in the sprint: AI-BOM, then the guardrail harness.
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,

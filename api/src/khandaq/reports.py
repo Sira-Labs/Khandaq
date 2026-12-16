@@ -14,6 +14,8 @@ import datetime as dt
 import html
 import json
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import khandaq_core as kc
 from sqlalchemy import select
@@ -40,8 +42,32 @@ def _canonical_findings(session: Session, engagement_id: str) -> list[Finding]:
     )
 
 
+@contextmanager
+def _snapshot(session: Session) -> Iterator[Session]:
+    """A read-only session that sees one state of the database for all its reads.
+
+    The request's own session reads committed data statement by statement, so a run finishing
+    between two reads would put a finding into the comparison that the findings list, read a
+    moment earlier, does not have (PR #113 review). Read-only: nothing read here can write."""
+    engine = session.get_bind().engine
+    with engine.connect() as conn:
+        conn = conn.execution_options(isolation_level="REPEATABLE READ", postgresql_readonly=True)
+        with Session(bind=conn) as snap:
+            yield snap
+
+
 def build_report(session: Session, engagement: Engagement) -> dict:
-    findings = _canonical_findings(session, engagement.id)
+    # Findings and the scanner comparison come from one snapshot, so every finding the
+    # comparison names is in the findings list (spec 043). The pin is read as before.
+    with _snapshot(session) as snap:
+        findings = _canonical_findings(snap, engagement.id)
+        comparison = _scanner_consensus(snap, engagement.id)
+        return _assemble(session, engagement, findings, comparison)
+
+
+def _assemble(
+    session: Session, engagement: Engagement, findings: list[Finding], comparison: list[dict]
+) -> dict:
     chain = ledger_svc.chain_status(session, engagement.id)  # root + verify from one read
     by_severity: Counter[str] = Counter(f.severity for f in findings)
     by_framework: Counter[str] = Counter()
@@ -84,7 +110,7 @@ def build_report(session: Session, engagement: Engagement) -> dict:
         "findings": finding_views,
         # The table versions the framework ids refer to (spec 020).
         "mapping_tables": _mapping_tables(findings),
-        "scanner_consensus": _scanner_consensus(session, engagement.id),
+        "scanner_consensus": comparison,
     }
 
 
@@ -226,7 +252,12 @@ def _render_consensus(entries: list[dict]) -> str:
                 "this model. What one scanner does not report means nothing until it has run.</p>"
             )
         elif not entry["subjects"]:
-            out.append("<p>Both scanners ran and neither reports an import.</p>")
+            # Findings listed below may be imports stored before subjects existed (spec 041).
+            out.append(
+                "<p>Both scanners ran and report nothing that can be compared.</p>"
+                if entry["not_comparable"]
+                else "<p>Both scanners ran and neither reports an import.</p>"
+            )
         if entry["subjects"]:
             head = "".join(f"<th>{esc(n)}</th>" for n in names)
             out.append(f"<table><tr><th>member</th><th>name</th>{head}<th>agreement</th></tr>")

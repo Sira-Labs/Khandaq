@@ -42,7 +42,10 @@ picture is not a comparison yet because one scanner has not run.
 2. **Not complete is said first.** With `complete: false` the notice stands above the table,
    and no subject is shown as agreed or as reported by one scanner only.
 3. **Empty is said, not left blank.** With both scanners run and no subject: "Both scanners ran
-   and neither reports an import." With no run at all, only the notice.
+   and neither reports an import." When findings are listed as not comparable, it says "Both
+   scanners ran and report nothing that can be compared.": such a finding may be an import
+   stored before subjects existed (changed with spec 043, review of #113). With no run at all,
+   only the notice.
 4. **It follows the runs.** When a run of the engagement reaches a final state, the comparison
    is read again (the runs panel already refreshes the ledger and the findings then). A run
    counts when the panel first sees it final, also when it was never seen queued or running; the
@@ -66,7 +69,8 @@ picture is not a comparison yet because one scanner has not run.
 
 Unit (`web/src/__tests__/scanner-consensus.test.tsx`): `shows what both scanners report and
 what only one does`, `says first when it is not a comparison yet`, `says when both ran and
-found nothing`, `shows no panel without a model target`, `shows markup from a model as text`,
+found nothing`, `does not say no import when findings could not be compared`, `shows no panel
+without a model target`, `shows markup from a model as text`,
 `shows the API's error for one target and the other target's comparison`.
 Unit (`web/src/__tests__/runs.test.tsx`): the finished-run refresh also invalidates the
 comparison.
