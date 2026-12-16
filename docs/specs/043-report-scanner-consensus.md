@@ -45,9 +45,12 @@ ran, so nobody reads one tool's silence as a second opinion.
 3. **A model that was never scanned is listed.** It appears with both scanners at
    `no succeeded run`: a report that leaves it out would read as "nothing found".
 4. **The finding ids are the report's.** A `finding_id` in the comparison is a canonical
-   finding and is in the report's `findings`. Both are read from one read-only snapshot
-   (a `REPEATABLE READ` transaction of its own), so a run that finishes during the export is
-   in both or in neither. The pin is read as before, on the request's session.
+   finding and is in the report's `findings`. The comparison is read before the findings, on
+   the request's one connection: a canonical finding is never deleted or demoted, so the list
+   read later holds every finding the comparison names. A run that finishes during the export
+   may already be in the findings while the comparison does not know it yet; the next export
+   has both. (A snapshot on a second connection was tried and dropped in the review of #113:
+   two pooled connections per export can exhaust the pool.)
 5. **Text from a model is text.** Member, name, titles and rule ids are escaped in the HTML.
 6. **Empty is said precisely.** With both scanners run and no subject the HTML says "Both
    scanners ran and neither reports an import.", unless findings are listed as not comparable:
@@ -66,8 +69,8 @@ ran, so nobody reads one tool's silence as a second opinion.
       model never scanned is listed.
 - [x] An engagement without a model target has `scanner_consensus: []` and no section.
 - [x] Markup in a member, a name or a title appears escaped.
-- [x] A run that finishes while the report is built is in the findings and in the comparison,
-      or in neither.
+- [x] When a run finishes while the report is built, the comparison names no finding the
+      report's `findings` lack.
 - [x] With both scanners run, no subject and a not-comparable finding, neither the report nor
       the console says that no import was reported.
 - [x] The pin, the export audit entry and re-verification are unchanged (existing tests), and
@@ -78,7 +81,8 @@ ran, so nobody reads one tool's silence as a second opinion.
 Integration (`api/tests/test_scanner_consensus.py`, Postgres, fake runner):
 `test_the_report_carries_the_comparison`, `test_the_report_says_when_it_is_not_a_comparison`,
 `test_the_report_shows_model_text_as_text`, `test_the_report_writes_only_its_audit_row`,
-`test_a_run_finishing_during_the_export_is_in_both_or_in_neither`,
+`test_the_comparison_never_names_a_finding_the_report_lacks`,
+`test_a_canonical_finding_stays_canonical`,
 `test_the_report_does_not_say_no_import_over_findings_it_cannot_compare`.
 Unit (`web/src/__tests__/scanner-consensus.test.tsx`): `does not say no import when findings
 could not be compared`.

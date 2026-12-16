@@ -14,8 +14,6 @@ import datetime as dt
 import html
 import json
 from collections import Counter
-from collections.abc import Iterator
-from contextlib import contextmanager
 
 import khandaq_core as kc
 from sqlalchemy import select
@@ -42,32 +40,14 @@ def _canonical_findings(session: Session, engagement_id: str) -> list[Finding]:
     )
 
 
-@contextmanager
-def _snapshot(session: Session) -> Iterator[Session]:
-    """A read-only session that sees one state of the database for all its reads.
-
-    The request's own session reads committed data statement by statement, so a run finishing
-    between two reads would put a finding into the comparison that the findings list, read a
-    moment earlier, does not have (PR #113 review). Read-only: nothing read here can write."""
-    engine = session.get_bind().engine
-    with engine.connect() as conn:
-        conn = conn.execution_options(isolation_level="REPEATABLE READ", postgresql_readonly=True)
-        with Session(bind=conn) as snap:
-            yield snap
-
-
 def build_report(session: Session, engagement: Engagement) -> dict:
-    # Findings and the scanner comparison come from one snapshot, so every finding the
-    # comparison names is in the findings list (spec 043). The pin is read as before.
-    with _snapshot(session) as snap:
-        findings = _canonical_findings(snap, engagement.id)
-        comparison = _scanner_consensus(snap, engagement.id)
-        return _assemble(session, engagement, findings, comparison)
-
-
-def _assemble(
-    session: Session, engagement: Engagement, findings: list[Finding], comparison: list[dict]
-) -> dict:
+    # The comparison is read before the findings. The session reads committed data statement by
+    # statement, and a canonical finding is never deleted or demoted (``runs`` sets the flag at
+    # insert only), so the findings list, read later, holds every finding the comparison names
+    # (spec 043, PR #113 review). One connection: a second one per export for a snapshot could
+    # exhaust the pool under concurrent exports.
+    comparison = _scanner_consensus(session, engagement.id)
+    findings = _canonical_findings(session, engagement.id)
     chain = ledger_svc.chain_status(session, engagement.id)  # root + verify from one read
     by_severity: Counter[str] = Counter(f.severity for f in findings)
     by_framework: Counter[str] = Counter()

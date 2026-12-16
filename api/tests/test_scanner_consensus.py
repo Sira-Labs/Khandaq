@@ -525,12 +525,12 @@ def test_the_report_writes_only_its_audit_row(env):
     assert client.get(f"/api/engagements/{ids['eng']}/ledger", headers=OWNER).json() == ledger
 
 
-def test_a_run_finishing_during_the_export_is_in_both_or_in_neither(env, monkeypatch):
-    """PR #113 review: findings and comparison are read from one snapshot."""
+def test_the_comparison_never_names_a_finding_the_report_lacks(env, monkeypatch):
+    """PR #113 review: a run that finishes while the report is built."""
     from khandaq import reports, runs
 
     client, db = env
-    ids = _engagement(client, "report: snapshot")
+    ids = _engagement(client, "report: a run finishes meanwhile")
     _scan(client, db, ids, "modelscan", [reported("modelscan", "os", "popen")])
     queued = client.post(
         f"/api/engagements/{ids['eng']}/runs",
@@ -542,33 +542,51 @@ def test_a_run_finishing_during_the_export_is_in_both_or_in_neither(env, monkeyp
             text("UPDATE runs SET state = 'failed' WHERE state = 'queued' AND id <> :r"),
             {"r": queued},
         )
-    read_findings = reports._canonical_findings
     finished = []
 
-    def findings_then_a_run_finishes(session, engagement_id):
-        rows = read_findings(session, engagement_id)
-        if not finished:  # the second scanner commits between the report's two reads
-            with Session(db) as other:
-                assert runs.claim_next_run(other) == queued
-                runner = ScannerRunner([reported("modelaudit", "numpy", "reconstruct")])
-                finished.append(runs.execute_run(other, queued, runner=runner).state)
-        return rows
+    def a_run_finishes() -> None:
+        with Session(db) as other:
+            assert runs.claim_next_run(other) == queued
+            runner = ScannerRunner([reported("modelaudit", "numpy", "reconstruct")])
+            finished.append(runs.execute_run(other, queued, runner=runner).state)
 
-    monkeypatch.setattr(reports, "_canonical_findings", findings_then_a_run_finishes)
+    def referenced(entry: dict) -> set:
+        return {r["finding_id"] for s in entry["subjects"] for r in s["reported_by"].values()}
+
+    read_comparison = reports._scanner_consensus
+
+    def comparison_then_a_run_finishes(session, engagement_id):
+        result = read_comparison(session, engagement_id)
+        if not finished:  # the second scanner commits between the report's two reads
+            a_run_finishes()
+        return result
+
+    monkeypatch.setattr(reports, "_scanner_consensus", comparison_then_a_run_finishes)
     report = _report(client, ids)
-    assert finished == ["succeeded"]
     entry = report["scanner_consensus"][0]
-    in_report = {f["id"] for f in report["findings"]}
-    referenced = {r["finding_id"] for s in entry["subjects"] for r in s["reported_by"].values()}
-    assert referenced and referenced <= in_report
-    # Neither: the report is of the state before that run.
-    assert entry["complete"] is False and [s["name"] for s in entry["subjects"]] == ["os.popen"]
+    assert referenced(entry) and referenced(entry) <= {f["id"] for f in report["findings"]}
+    # The comparison was read before that run and does not know it yet.
+    assert entry["complete"] is False
+    assert finished == ["succeeded"]
     # The next report has it in both.
     report = _report(client, ids)
     entry = report["scanner_consensus"][0]
     assert entry["complete"] is True and len(entry["subjects"]) == 2
-    referenced = {r["finding_id"] for s in entry["subjects"] for r in s["reported_by"].values()}
-    assert referenced <= {f["id"] for f in report["findings"]}
+    assert referenced(entry) <= {f["id"] for f in report["findings"]}
+
+
+def test_a_canonical_finding_stays_canonical(env):
+    """What the report's read order rests on: a later run of the same tool on the same model
+    adds a duplicate and leaves the canonical finding as it is."""
+    client, db = env
+    ids = _engagement(client, "report: canonical stays")
+    _scan(client, db, ids, "modelscan", [reported("modelscan", "os", "popen")])
+    first = {f["id"] for f in _report(client, ids)["findings"]}
+    _scan(client, db, ids, "modelscan", [reported("modelscan", "os", "popen")])
+    report = _report(client, ids)
+    assert {f["id"] for f in report["findings"]} == first
+    entry = report["scanner_consensus"][0]
+    assert {r["finding_id"] for s in entry["subjects"] for r in s["reported_by"].values()} == first
 
 
 def test_the_report_does_not_say_no_import_over_findings_it_cannot_compare(env):
