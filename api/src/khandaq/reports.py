@@ -14,6 +14,8 @@ import datetime as dt
 import html
 import json
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import khandaq_core as kc
 from sqlalchemy import select
@@ -40,15 +42,51 @@ def _canonical_findings(session: Session, engagement_id: str) -> list[Finding]:
     )
 
 
+@contextmanager
+def _snapshot(session: Session) -> Iterator[Session]:
+    """A read-only session whose reads all see one state of the database (spec 043).
+
+    The request's session reads committed data statement by statement, so a run finishing
+    between two reads would show in one part of the report and not in the other. The request's
+    transaction is ended first, which hands its connection back: an export never holds two
+    pooled connections at once, so concurrent exports cannot starve the pool (PR #113 review).
+    What the request had pending is committed, as it would be when the export is recorded."""
+    session.commit()
+    with session.get_bind().engine.connect() as conn:
+        conn = conn.execution_options(isolation_level="REPEATABLE READ", postgresql_readonly=True)
+        with Session(bind=conn) as snap:
+            yield snap
+
+
 def build_report(session: Session, engagement: Engagement) -> dict:
-    # The comparison is read before the findings. The session reads committed data statement by
-    # statement, and a canonical finding is never deleted or demoted (``runs`` sets the flag at
-    # insert only), so the findings list, read later, holds every finding the comparison names
-    # (spec 043, PR #113 review). One connection: a second one per export for a snapshot could
-    # exhaust the pool under concurrent exports.
-    comparison = _scanner_consensus(session, engagement.id)
-    findings = _canonical_findings(session, engagement.id)
-    chain = ledger_svc.chain_status(session, engagement.id)  # root + verify from one read
+    # Read while loaded: ending the request's transaction below expires the object, and loading
+    # it again inside the snapshot would take a second connection.
+    engagement_id = engagement.id
+    about = {
+        "id": engagement_id,
+        "name": engagement.name,
+        "client": engagement.client,
+        "state": engagement.state,
+        "authorisation_ref": engagement.authorisation_ref,
+    }
+    # Findings and comparison from one snapshot: every finding the comparison names is in the
+    # findings list, and a run that finishes meanwhile is in both or in neither.
+    with _snapshot(session) as snap:
+        findings = _canonical_findings(snap, engagement_id)
+        comparison = _scanner_consensus(snap, engagement_id)
+        body = _assemble(findings, comparison)
+    # The pin is read as before, on the request's session, now that the snapshot is closed.
+    chain = ledger_svc.chain_status(session, engagement_id)  # root + verify from one read
+    return {
+        "engagement": about,
+        "generated_at": dt.datetime.now(dt.UTC).isoformat(),
+        # Root and count come from the same read, so the pin never mixes two chain states.
+        "evidence": {"root": chain["root"], "count": chain["count"], "verify": chain["verify"]},
+        **body,
+    }
+
+
+def _assemble(findings: list[Finding], comparison: list[dict]) -> dict:
     by_severity: Counter[str] = Counter(f.severity for f in findings)
     by_framework: Counter[str] = Counter()
     finding_views = []
@@ -72,16 +110,6 @@ def build_report(session: Session, engagement: Engagement) -> dict:
         )
 
     return {
-        "engagement": {
-            "id": engagement.id,
-            "name": engagement.name,
-            "client": engagement.client,
-            "state": engagement.state,
-            "authorisation_ref": engagement.authorisation_ref,
-        },
-        "generated_at": dt.datetime.now(dt.UTC).isoformat(),
-        # Root and count come from the same read, so the pin never mixes two chain states.
-        "evidence": {"root": chain["root"], "count": chain["count"], "verify": chain["verify"]},
         "summary": {
             "total": len(findings),
             "by_severity": {s: by_severity.get(s, 0) for s in _SEV_ORDER if by_severity.get(s)},

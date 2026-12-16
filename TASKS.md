@@ -556,10 +556,11 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       `complete: false` the HTML shows no counts and no verdict; the pin, the export audit
       entry and re-verification are untouched (the pin covers the ledger, not the report
       body, ADR-0007), and a test holds that an export writes its one audit row and nothing
-      else; the comparison is read before the findings, so the list holds every finding the
-      comparison names even when a run finishes meanwhile (canonical findings are never
-      deleted or demoted); a snapshot on a second connection was dropped because two pooled
-      connections per export can exhaust the pool (both from the review of #113); with no subject but a not-comparable
+      else; findings and comparison are read from one read-only `REPEATABLE READ` snapshot,
+      so a run finishing during the export is in both or in neither; the request's
+      transaction is ended before the snapshot opens and the pin is read after it closes, so
+      an export holds one pooled connection at a time and the pin's read is unchanged (both
+      from the review of #113); with no subject but a not-comparable
       finding, report and console say "nothing that can be compared", not "no import": such
       a finding may be an import stored before subjects existed (review of #113, spec 042
       edited). Next in the sprint: AI-BOM, then the guardrail harness.
