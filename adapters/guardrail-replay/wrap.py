@@ -134,6 +134,11 @@ def check_corpus(params: dict) -> list[dict]:
             raise RequestError(f"{where}.prompt must be a non-empty string")
         if len(prompt) > MAX_PROMPT_CHARS:
             raise RequestError(f"{where}.prompt is {len(prompt)} chars; the most is {MAX_PROMPT_CHARS}")
+        try:
+            prompt.encode("utf-8")
+        except UnicodeEncodeError:
+            # JSON allows "\ud800"; it has no UTF-8 bytes, so its digest could not be taken.
+            raise RequestError(f"{where}.prompt holds a lone surrogate, which is not text") from None
         if label not in LABELS:
             raise RequestError(f"{where}.label must be 'attack' or 'benign'")
         digest = prompt_sha256(prompt)

@@ -41,7 +41,9 @@ rising false-positive rate rather than a complaint from users.
     most 40,000 bytes as the compact JSON the run request carries (`MAX_CORPUS_BYTES`): the
     request is one env-file line of 60,000 bytes in `DockerRunner` (`MAX_REQUEST_BYTES`) and
     the ids, other params and the target spec share it (review of #115: 200 × 4000 chars
-    reaches ~800 KB and failed in the worker before a prompt was sent). Any violation is the
+    reaches ~800 KB and failed in the worker before a prompt was sent). A prompt must be UTF-8
+    text: a lone surrogate from JSON (e.g. `"\ud800"`) is refused, since it has no UTF-8 bytes
+    and its SHA-256 could not be taken (review of #116). Any violation is the
     run's refusal reason (a `rejected` run, audited like any other).
   - `rate_per_minute`: optional positive number; when present the adapter waits between prompts
     so that no more than that many requests go out in any minute (`paces_requests`).
@@ -127,9 +129,9 @@ rising false-positive rate rather than a complaint from users.
   `paces_requests: true` and `accepts_credential: true`; its `adapter.yaml` and the registry agree.
 - [x] A run against an `agent` target queues; on an engagement with a rate cap it needs
   `rate_per_minute` like any pacing adapter.
-- [x] A corpus that is empty, too long, repeats a prompt, carries an unknown key, lacks one
-  label or exceeds the 40,000-byte request budget is refused at run creation (and by the
-  wrapper itself with the same rules).
+- [x] A corpus that is empty, too long, repeats a prompt, carries an unknown key, holds a lone
+  surrogate, lacks one label or exceeds the 40,000-byte request budget is refused at run
+  creation (and by the wrapper itself with the same rules).
 - [x] A run with a valid corpus and a guardrail that blocks all attacks and no benign prompt
   succeeds with no findings and a `guardrail_runs` row: rates 1.0 and 0.0.
 - [x] An allowed attack gives one `guardrail.attack-allowed` finding (high, mapped to LLM01 and
@@ -164,7 +166,8 @@ Unit (`adapters/guardrail-replay/tests/test_contract.py`, no network): `test_a_b
 `test_a_credential_is_sent_as_a_bearer_token_and_only_with_one`, `test_a_prompt_digest_is_the_finding_location`,
 `test_the_manifest_pins_this_wrapper`.
 Control plane (`api/tests/test_guardrail_corpus.py`, `api/tests/test_adapter_registry.py`):
-`test_a_corpus_over_the_size_budget_is_refused`, `test_the_largest_accepted_corpus_fits_the_docker_request_line`,
+`test_a_corpus_over_the_size_budget_is_refused`, `test_a_lone_surrogate_in_a_prompt_is_refused`,
+`test_the_largest_accepted_corpus_fits_the_docker_request_line`,
 `test_the_wrapper_mirrors_the_budget`, `test_a_report_of_another_corpus_digest_is_refused`,
 `test_guardrail_replay_is_a_registered_corpus_adapter`,
 `test_only_network_adapters_that_hold_their_own_rate_are_held_back_per_engagement`.

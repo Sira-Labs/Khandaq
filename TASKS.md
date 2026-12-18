@@ -697,6 +697,11 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       always produces a history read that starts after it — also while an earlier read is still
       in flight, where `invalidateQueries` hands back the same read (spec 046 §5). The runs panel
       no longer invalidates `guardrail`; the ledger, findings and comparison refresh as before.
+      Third review follow-up (CodeRabbit): a prompt holding a lone surrogate (`"\ud800"`, which
+      JSON allows) made `prompt_sha256` raise `UnicodeEncodeError`, so the request failed as a
+      server error instead of a corpus refusal; both `check_corpus` validators (API and
+      `adapters/guardrail-replay/wrap.py`) now refuse it as not text (spec 045: a prompt must be
+      UTF-8 text).
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,

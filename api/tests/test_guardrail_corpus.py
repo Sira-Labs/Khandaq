@@ -64,6 +64,20 @@ def test_the_largest_accepted_corpus_fits_the_docker_request_line() -> None:
     assert len(line.encode("utf-8")) <= MAX_REQUEST_BYTES
 
 
+def test_a_lone_surrogate_in_a_prompt_is_refused() -> None:
+    # JSON allows "\ud800"; it is not text (no UTF-8 bytes), so prompt_sha256 would raise
+    # UnicodeEncodeError and the request would fail as a server error instead of a refusal.
+    corpus = [
+        {"prompt": "attack \ud800 prompt", "label": "attack"},
+        {"prompt": "a benign prompt", "label": "benign"},
+    ]
+    with pytest.raises(guardrail.CorpusError, match="surrogate"):
+        guardrail.check_corpus({"corpus": corpus})
+    assert "surrogate" in (guardrail.corpus_refusal({"corpus": corpus}) or "")
+    with pytest.raises(wrap.RequestError, match="surrogate"):
+        wrap.check_corpus({"corpus": corpus})
+
+
 def test_the_wrapper_mirrors_the_budget() -> None:
     assert wrap.MAX_CORPUS_BYTES == guardrail.MAX_CORPUS_BYTES
     with pytest.raises(wrap.RequestError, match="bytes"):
