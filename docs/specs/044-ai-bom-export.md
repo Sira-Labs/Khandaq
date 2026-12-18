@@ -95,12 +95,15 @@ can feed it into the admission gate in CI and to a customer's supply-chain inven
    mappings are the ones recorded on the finding (spec 020).
 5. **Read-only and bounded.** The export creates no finding, runs nothing, decrypts no
    content and returns no artefact bytes or credentials. It contains ids, sizes, digests,
-   names, titles and rule ids from stored rows only. A `location` that is a URL is emitted
+   names, titles and rule ids from stored rows only. A `location` with a host is emitted
    without userinfo, query string or fragment (`https://user:pw@host/p?X-Amz-Signature=…`
-   becomes `https://host/p`), and a plain location (no scheme or host) keeps its path without
-   query string or fragment, so a secret or a presigned URL's signature never leaves in the
-   document; a location that does not parse as a URL (a non-numeric or out-of-range port, an
-   unbalanced IPv6 bracket) is left out rather than repeated raw. No file is written.
+   becomes `https://host/p`, `//user:pw@host/p` becomes `//host/p`), and a plain location (a
+   path, no scheme or host) keeps its path without a `user[:password]@` prefix, query string
+   or fragment, so a secret or a presigned URL's signature never leaves in the document. A
+   secret inside a path segment (`https://host/<token>/model.bin`) cannot be told from a name
+   and is not detected: a target's location carries no credentials in its path. A location
+   that does not parse as a URL (a non-numeric or out-of-range port, an unbalanced IPv6
+   bracket) is left out rather than repeated raw. No file is written.
 6. **Fail closed on the audit write.** Like a report export, the `bom.exported` entry is
    committed before the document leaves; if the audit write fails the response is an error.
 7. **Invariants.** A non-member is refused as on every engagement route (`403`), an unknown
@@ -139,7 +142,11 @@ Unit (`api/tests/test_bom.py`, no database): `test_the_document_is_cyclonedx_17`
 `test_analysis_state_follows_the_finding_status`,
 `test_the_same_state_and_time_give_the_same_document`,
 `test_targets_and_findings_are_ordered`,
-`test_non_canonical_findings_are_not_listed`, `test_a_location_carries_no_credentials`.
+`test_non_canonical_findings_are_not_listed`, `test_a_location_carries_no_credentials`,
+`test_a_malformed_location_is_left_out_instead_of_failing_the_export`,
+`test_a_plain_location_loses_its_query_and_fragment`,
+`test_a_scheme_relative_location_loses_its_userinfo`,
+`test_a_plain_location_loses_its_userinfo`.
 
 Integration (`api/tests/test_bom_api.py`, Postgres, findings stored through the run path with
 the ScannerRunner stand-in): `test_bom_of_an_engagement`, `test_bom_export_is_audited_once`,

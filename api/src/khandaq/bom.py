@@ -68,16 +68,27 @@ def _tool_label(adapter: str, version: str | None) -> str:
 
 
 def _public_location(location: str) -> str | None:
-    """A location URL without userinfo, query or fragment: the document leaves the system, so
-    a credential or a presigned URL's signature must not travel with it. A plain location (no
-    scheme or host) keeps its path only, without query or fragment. ``None`` when the string
-    does not parse as a URL (a non-numeric or out-of-range port, an unbalanced IPv6 bracket):
-    the location is left out rather than repeated raw or failing the whole export."""
+    """A location without userinfo, query or fragment: the document leaves the system, so a
+    credential or a presigned URL's signature must not travel with it. A location with a host
+    (``https://host/p``, ``//host/p``) keeps the host and path; a plain location (a path, no
+    scheme or host) keeps its path, without a ``user[:password]@`` prefix, query or fragment.
+    ``None`` when the string does not parse as a URL (a non-numeric or out-of-range port, an
+    unbalanced IPv6 bracket): the location is left out rather than repeated raw or failing the
+    whole export. A secret inside a path segment cannot be told from a name and is not
+    detected (spec 044: target locations carry no credentials in their path)."""
+    if "://" not in location and not location.startswith("//"):
+        # A plain location: no scheme, no host. `urlsplit` would take "user:secret@host/path"
+        # for the scheme "user"; its first segment can still carry userinfo, so drop it.
+        rest, _hash, _fragment = location.partition("#")
+        path, _question, _query = rest.partition("?")
+        head, sep, tail = path.partition("/")
+        if "@" in head:
+            path = head.rsplit("@", 1)[1] + sep + tail
+        return path
     try:
         parts = urlsplit(location)
-        if not parts.scheme or not parts.netloc:
-            if not parts.query and not parts.fragment:
-                return location
+        if not parts.netloc:
+            # e.g. file:///srv/m.bin: no host; the scheme and path stay, nothing else does.
             return urlunsplit((parts.scheme, "", parts.path, "", ""))
         if not (parts.username or parts.password or parts.query or parts.fragment):
             return location

@@ -385,6 +385,29 @@ def test_a_plain_location_loses_its_query_and_fragment():
     assert "X-Amz-Signature" not in text and "token=x" not in text
 
 
+def test_a_scheme_relative_location_loses_its_userinfo():
+    location = "//user:pw@models.acme.test/p/model.bin?X-Amz-Signature=abc"
+    doc = _build(targets=[_target("tgt_rel", "dataset", {"location": location})])
+    props = _props(doc["components"][0])
+    assert props["khandaq:location"] == "//models.acme.test/p/model.bin"
+    text = json.dumps(doc)
+    assert "user:pw" not in text and "X-Amz-Signature" not in text
+
+
+def test_a_plain_location_loses_its_userinfo():
+    # No scheme, no host: `urlsplit` reads "user:secret@host/path" as scheme "user" with the
+    # password still in the path, so a plain location is cut at `userinfo@` as well.
+    plain = _target("tgt_pw", "dataset", {"location": "user:secret@host/path?token=secret"})
+    doc = _build(targets=[plain])
+    props = _props(doc["components"][0])
+    assert props["khandaq:location"] == "host/path"
+    assert "secret" not in json.dumps(doc)
+    assert bom_module._public_location("models/run.bin") == "models/run.bin"
+    assert bom_module._public_location("https://storage.acme.test/m.bin") == (
+        "https://storage.acme.test/m.bin"
+    )
+
+
 def test_a_vanished_engagement_is_a_404(monkeypatch):
     class _Engagement:
         id = "eng_0000000000000001"

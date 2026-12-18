@@ -675,7 +675,14 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       a vanished engagement row is a 404, not a 500); the route reads the engagement id before the snapshot
       ends the request transaction; an unknown finding status fails the export instead of
       falling back to `in_triage`; the spec notes that `id` is the rule id and may repeat —
-      `bom-ref` identifies a vulnerability. Next in the sprint: the guardrail-regression
+      `bom-ref` identifies a vulnerability. Second review follow-up (CodeRabbit): a
+      scheme-relative location (`//user:pw@host/p`) and a plain one (`user:secret@host/path`)
+      still carried their userinfo; a location with a host now loses it with or without a
+      scheme, and a plain location is cut at `userinfo@` in its first segment
+      (`test_a_scheme_relative_location_loses_its_userinfo`,
+      `test_a_plain_location_loses_its_userinfo`). Spec 044 states the remaining limit: a
+      secret inside a path segment cannot be told from a name and is not detected — a target's
+      location carries no credentials in its path. Next in the sprint: the guardrail-regression
       harness (phase 09).
 - [x] S9-10 — spec 045 the guardrail-regression harness (nightly run of 2026-12-18, UTC):
       `guardrail-replay` 1.0.0, Khandaq's own adapter (ADR-0020; no third-party tool and no
