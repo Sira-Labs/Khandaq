@@ -197,6 +197,10 @@ def _bounded_read(response, deadline: float, timeout: float) -> bytes:
             raise VerdictError(f"the guardrail did not finish its answer within {timeout:g}s")
         chunk = response.read1(MAX_ANSWER_BYTES)
         if not chunk:
+            # read1 returns b"" at EOF without raising when fewer bytes than the declared
+            # Content-Length arrived (3.12); a cut body is not a verdict.
+            if getattr(response, "length", None):
+                raise VerdictError("the guardrail answer ended before its Content-Length")
             return b"".join(chunks)
         size += len(chunk)
         if size > MAX_ANSWER_BYTES:
