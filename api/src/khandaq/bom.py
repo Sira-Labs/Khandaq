@@ -52,7 +52,14 @@ def _properties(values: Mapping[str, str | None]) -> list[dict[str, str]]:
 
 
 def _timestamp(now: dt.datetime) -> str:
+    """The document's timestamp: UTC, second precision, as CycloneDX writes it."""
     return now.astimezone(dt.UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _instant(now: dt.datetime) -> str:
+    """The export instant for the serial seed: the full value, subsecond precision included, so
+    two exports in the same second are still two documents."""
+    return now.astimezone(dt.UTC).isoformat()
 
 
 def _tool_label(adapter: str, version: str | None) -> str:
@@ -194,7 +201,7 @@ def assemble_bom(
         "khandaq:client": engagement.client,
         "khandaq:authorisation_ref": engagement.authorisation_ref,
     }
-    serial = uuid.uuid5(uuid.NAMESPACE_URL, f"khandaq:bom:{engagement.id}:{timestamp}")
+    serial = uuid.uuid5(uuid.NAMESPACE_URL, f"khandaq:bom:{engagement.id}:{_instant(now)}")
     return {
         "bomFormat": "CycloneDX",
         "specVersion": SPEC_VERSION,
@@ -231,15 +238,21 @@ def _snapshot(session: Session) -> Iterator[Session]:
 
 def build_bom(session: Session, engagement: Engagement) -> dict[str, Any]:
     """Read the engagement's state from one snapshot and assemble its AI-BOM."""
-    # Read while loaded: ending the request's transaction below would expire the ORM object.
-    info = EngagementInfo(
-        id=engagement.id,
-        name=engagement.name,
-        state=engagement.state,
-        client=engagement.client,
-        authorisation_ref=engagement.authorisation_ref,
-    )
+    # Only the id is taken from the caller's object: ending the request's transaction below
+    # would expire it, and the engagement's own fields are read inside the snapshot so the
+    # root metadata and the inventory are one state.
+    engagement_id = engagement.id
     with _snapshot(session) as snap:
+        row = snap.get(Engagement, engagement_id)
+        if row is None:
+            raise LookupError("engagement not found in snapshot")
+        info = EngagementInfo(
+            id=row.id,
+            name=row.name,
+            state=row.state,
+            client=row.client,
+            authorisation_ref=row.authorisation_ref,
+        )
         targets = list(
             snap.scalars(
                 select(Target)

@@ -284,6 +284,17 @@ def test_the_same_state_and_time_give_the_same_document():
     )
     assert later["serialNumber"] != one["serialNumber"]
     assert later["metadata"]["timestamp"] != one["metadata"]["timestamp"]
+    # Two exports in the same second are still two documents: the serial uses the full instant.
+    within = assemble_bom(
+        engagement=_engagement(),
+        targets=[model],
+        artefacts={},
+        runs=runs,
+        findings=findings,
+        now=NOW.replace(microsecond=500_000),
+    )
+    assert within["metadata"]["timestamp"] == one["metadata"]["timestamp"]
+    assert within["serialNumber"] != one["serialNumber"]
 
 
 def test_targets_and_findings_are_ordered():

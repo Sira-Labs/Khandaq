@@ -32,10 +32,11 @@ can feed it into the admission gate in CI and to a customer's supply-chain inven
   response is sent (a failed audit write fails the export). The route reads nothing else and
   writes no other row.
 - **Document** (`bomFormat: "CycloneDX"`, `specVersion: "1.7"`, `version: 1`):
-  - `serialNumber`: `urn:uuid:<uuid5(NAMESPACE_URL, "khandaq:bom:<engagement id>:<timestamp>")>`
-    — a new identifier for each export, derived so the same state exported at the same instant
-    is the same document.
-  - `metadata.timestamp`: UTC, ISO 8601 with `Z`.
+  - `serialNumber`: `urn:uuid:<uuid5(NAMESPACE_URL, "khandaq:bom:<engagement id>:<instant>")>`
+    where `<instant>` is the full export instant in UTC (subsecond precision included) — a new
+    identifier for each export, and the same identifier only for the same state at the same
+    exact instant.
+  - `metadata.timestamp`: UTC, ISO 8601 with `Z`, second precision.
   - `metadata.tools.components`: Khandaq itself (`type: "application"`, `name: "khandaq"`,
     `version` = the package version of `/api/version`), then one component per distinct
     `(adapter, adapter_version)` among the engagement's **succeeded** runs, sorted by adapter
@@ -73,10 +74,11 @@ can feed it into the admission gate in CI and to a customer's supply-chain inven
 
 ## Behaviour
 
-1. **What is in it, is what is stored.** Targets, stored content, succeeded runs and canonical
-   findings are read from one repeatable-read snapshot (as the report is, spec 043), so a run
-   finishing during the export is in all parts or in none; the request's transaction is ended
-   first so the export holds one pooled connection.
+1. **What is in it, is what is stored.** The engagement's own fields, its targets, stored
+   content, succeeded runs and canonical findings are read from one repeatable-read snapshot
+   (as the report is, spec 043), so a run or an activation finishing during the export is in
+   all parts or in none; the request's transaction is ended first so the export holds one
+   pooled connection.
 2. **Only verified hashes are hashes.** `hashes` appears only for content Khandaq holds (its
    sha256 matched the target's declared digest at intake). A target that declares a digest but
    has no stored content gets no `hashes` entry: its declared digest is a property
