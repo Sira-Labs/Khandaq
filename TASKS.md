@@ -623,6 +623,23 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       the report is left out on purpose: it is pinned to the ledger and re-verified (spec
       013), so adding a section is reviewed on its own. Next in the sprint: the comparison
       in the exported report, then AI-BOM.
+- [x] S9-8 — spec 043 the scanner comparison in the exported report (nightly run of
+      2026-12-16, UTC): the JSON report carries `scanner_consensus`, one entry per
+      `model_artifact` target, and the HTML report a section with the console's wording.
+      Decisions: an entry is the API's own answer for the target (serialised through the same
+      response model) plus the digest, so report, console and API cannot disagree; a model no
+      scanner ran on is listed, because left out it would read as "nothing found"; with
+      `complete: false` the HTML shows no counts and no verdict; the pin, the export audit
+      entry and re-verification are untouched (the pin covers the ledger, not the report
+      body, ADR-0007), and a test holds that an export writes its one audit row and nothing
+      else; findings and comparison are read from one read-only `REPEATABLE READ` snapshot,
+      so a run finishing during the export is in both or in neither; the request's
+      transaction is ended before the snapshot opens and the pin is read after it closes, so
+      an export holds one pooled connection at a time and the pin's read is unchanged (both
+      from the review of #113); with no subject but a not-comparable
+      finding, report and console say "nothing that can be compared", not "no import": such
+      a finding may be an import stored before subjects existed (review of #113, spec 042
+      edited). Next in the sprint: AI-BOM, then the guardrail harness.
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,

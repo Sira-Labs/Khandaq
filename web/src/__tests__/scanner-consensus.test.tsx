@@ -117,6 +117,19 @@ describe("scanner comparison panel (spec 042)", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
+  it("does not say no import when findings could not be compared", async () => {
+    // A finding without a subject may be an import stored before subjects existed (spec 041).
+    api.scannerConsensus.mockResolvedValue({
+      ...COMPLETE,
+      subjects: [],
+      summary: { ...COMPLETE.summary, agreed: 0, only: { modelaudit: 0, modelscan: 0 } },
+    });
+    show([MODEL]);
+    expect(await screen.findByText("Both scanners ran and report nothing that can be compared.")).toBeInTheDocument();
+    expect(screen.queryByText(/neither reports an import/)).toBeNull();
+    expect(screen.getAllByTestId("consensus-loose").length).toBeGreaterThan(0);
+  });
+
   it("shows no panel without a model target", () => {
     const { container } = show([ENDPOINT, DATASET]);
     expect(container).toBeEmptyDOMElement();

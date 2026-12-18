@@ -55,7 +55,12 @@ function Comparison({ data }: { data: ScannerConsensus }) {
         </p>
       )}
       {data.complete && data.subjects.length === 0 && (
-        <p className="text-sm text-green-400">Both scanners ran and neither reports an import.</p>
+        <p className="text-sm text-green-400">
+          {/* Findings listed below may be imports stored before subjects existed (spec 041). */}
+          {data.not_comparable.length > 0
+            ? "Both scanners ran and report nothing that can be compared."
+            : "Both scanners ran and neither reports an import."}
+        </p>
       )}
       {data.subjects.length > 0 && (
         <table className="w-full text-left text-sm">
