@@ -37,7 +37,7 @@ from sqlalchemy.orm import Session, aliased
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.pool import NullPool
 
-from . import artefacts, audit, egress_forwarder, target_credentials
+from . import artefacts, audit, egress_forwarder, guardrail, target_credentials
 from .adapters import (
     AdapterManifest,
     all_manifests,
@@ -218,6 +218,15 @@ def input_refusal(
         # A container adapter reaches its target over the network; stored content has none.
         if target.type in _ARTEFACT_TYPES and not manifest.builtin:
             return f"adapter '{manifest.name}' needs a network target, not a {target.type}"
+        if manifest.corpus:
+            # The guardrail harness (spec 045) replays its corpus against the guardrail in front
+            # of an agent: its one target is an `agent` target, under the same scope rules.
+            if target.type != "agent":
+                return (
+                    f"adapter '{manifest.name}' replays a guardrail corpus against an agent "
+                    f"target, not a {target.type}"
+                )
+            return guardrail.corpus_refusal(params)
         return None
     if target.type != "model_artifact":
         return f"adapter '{manifest.name}' runs on a model_artifact target, not a {target.type}"
@@ -402,11 +411,12 @@ def claim_next_run(session: Session) -> str | None:
     empty or the claimed run was rejected. ``SKIP LOCKED`` makes concurrent workers take
     different runs.
 
-    A forwarder-paced run of an engagement with a rate cap waits (stays ``queued``) while another
-    such run of that engagement is running: each forwarder holds its own run's rate, so two side
-    by side would exceed the engagement's cap together (spec 032 §6).
+    A paced run of an engagement with a rate cap waits (stays ``queued``) while another paced run
+    of that engagement is running: each holds its own run's rate (a forwarder for
+    ``forwarder_paced``, the adapter itself for one that paces its requests over the network), so
+    two side by side would exceed the engagement's cap together (spec 032 §6, spec 045 §8).
     """
-    paced = [m.name for m in all_manifests() if m.forwarder_paced]
+    paced = [m.name for m in all_manifests() if m.holds_rate_per_run]
     held_back: list[str] = []  # runs another worker's paced run got in front of, this call
     while len(held_back) <= _MAX_HELD_BACK:
         claimed = _claim_one(session, paced, held_back)
@@ -450,7 +460,7 @@ def _claim_one(session: Session, paced: list[str], held_back: list[str]) -> str 
         _reject(session, run, reason or "the target or the adapter is gone", None, at="claim")
         session.commit()
         return None
-    if manifest.forwarder_paced:
+    if manifest.holds_rate_per_run:
         # The query above skips a run that has to wait, but two workers can each pick one of two
         # queued runs at the same moment. Under the engagement lock only the first starts. The
         # lock is taken whether or not a cap was read above: a cap may be committed between that
@@ -490,8 +500,8 @@ def _other_paced_run_is_running(engagement_id, run_id, paced: list[str]):
 
 
 def _waits_for_paced_run(paced: list[str]):
-    """SQL condition: this queued run is forwarder-paced, its engagement has a rate cap, and
-    another forwarder-paced run of that engagement is running."""
+    """SQL condition: this queued run holds its rate per run, its engagement has a rate cap, and
+    another such run of that engagement is running."""
     capped = exists().where(
         Scope.engagement_id == Run.engagement_id,
         Scope.roe["max_requests_per_minute"].astext.is_not(None),
@@ -1013,6 +1023,14 @@ def _persist_results(
 ) -> dict:
     """Seal evidence and store findings under the engagement lock; the caller commits."""
     lock_engagement(session, engagement_id)
+
+    # A guardrail-replay run's report is its measurement (spec 045): validated against the corpus
+    # in the run's params and recorded in this transaction, before anything is sealed. A report
+    # that is missing or disagrees with the corpus raises, and the run fails with nothing sealed.
+    run = session.get(Run, run_id)
+    manifest = get_manifest(run.adapter) if run is not None else None
+    if run is not None and manifest is not None and manifest.corpus:
+        guardrail.record(session, run, artifacts)
 
     # Seal each evidence artefact; map the adapter's local ids to persisted evidence ids.
     local_to_id: dict[str, str] = {}

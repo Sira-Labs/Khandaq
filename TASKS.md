@@ -674,6 +674,37 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       falling back to `in_triage`; the spec notes that `id` is the rule id and may repeat —
       `bom-ref` identifies a vulnerability. Next in the sprint: the guardrail-regression
       harness (phase 09).
+- [x] S9-10 — spec 045 the guardrail-regression harness (nightly run of 2026-12-18, UTC):
+      `guardrail-replay` 1.0.0, Khandaq's own adapter (ADR-0020; no third-party tool and no
+      shipped prompts), replays a labelled corpus of the assessor's from the run's params
+      against the guardrail check endpoint an `agent` target names: one POST per prompt
+      (`{"prompt"}`, `"model"` when the target has one, bearer credential when it has one) must
+      answer HTTP 200 and a JSON object with a boolean `blocked`; anything else fails the run.
+      Decisions: the guardrail is an `agent` target and nothing new is in the scope lock (its
+      URL is the check endpoint, egress-contained as every run); an allowed attack is a
+      `guardrail.attack-allowed` finding (high, LLM01 / AML.T0051) and a blocked benign prompt
+      a `guardrail.benign-blocked` (low, unmapped); the prompt's SHA-256 is the finding's
+      location, so a prompt's identity survives a reordered corpus; the report carries digests
+      and verdicts only, no prompt text; `guardrail_runs` (migration 0015) records the
+      validated verdicts and counts in the run's own transaction, the rates and the corpus
+      digest are derived on read, and the report is checked against the stored corpus (shape,
+      version, order, digest, label, counts) before anything is sealed — a contradiction fails
+      the run; `rate_per_minute` paces the wrapper so the manifest can say `paces_requests`;
+      `GET …/targets/{id}/guardrail` shows the runs newest first and the drift against the
+      previous run of the same corpus (`regressed`, `improved`, `new_false_positives`,
+      `resolved_false_positives`, rate deltas, `worsened`); another corpus is its own
+      baseline. Not done: the console view, the report section, an alert on `worsened`, a
+      stored (reusable) corpus. The adapter image is not in `release.yml` (Owner line): no
+      Docker in the nightly sandbox, so the image was not built, and the contract test runs the
+      wrapper against a guardrail HTTP server on loopback. Review of #115: the corpus is capped
+      at 40,000 bytes as compact JSON (`MAX_CORPUS_BYTES`, control plane and wrapper mirrored,
+      spec 045 edited): 200 prompts × 4000 chars passed validation and then failed in
+      `DockerRunner` because the run request is one 60,000-byte env line
+      (`test_guardrail_corpus.py`: over-budget refused, the largest accepted corpus fits the
+      line). Review fix: a `guardrail-replay` run holds its rate per run, so under an
+      engagement's cap it is held back like a `forwarder_paced` one — only one rate-holding run
+      of an engagement runs at a time (`AdapterManifest.holds_rate_per_run`, spec 032 §6 and
+      spec 045 §8; `test_a_capped_engagement_runs_one_rate_holding_run_at_a_time`). Next in the
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,
@@ -711,6 +742,11 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
 - [ ] **Owner:** Dependabot cannot label its PRs: the labels `dependencies`, `area: core`,
       `area: api`, `area: web`, `area: ci`, `area: deploy` named in `.github/dependabot.yml` do not
       exist. Create them, or say that they should be dropped from the file; default: unlabelled.
+- [ ] **Owner:** `release.yml`'s adapter matrix must add `khandaq-adapter-guardrail-replay`
+      (`adapters/guardrail-replay/Dockerfile`, image tag `1.0.0`, manifest
+      `adapters/guardrail-replay/adapter.yaml`) — a nightly run does not edit workflows (ADR-0018).
+      Until then the release builds no image for spec 045 and a `guardrail-replay` run cannot
+      start outside tests.
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 

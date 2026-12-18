@@ -1,0 +1,25 @@
+# Guardrail-replay adapter (spec 045). Khandaq's own replay harness, not a third-party tool
+# (ADR-0020): it sends a labelled corpus of the assessor's prompts to the guardrail check endpoint
+# the agent target names, and turns every misclassification into a finding. It ships no prompts.
+name: guardrail-replay
+version: "1.0.0"
+image: ghcr.io/sira-labs/khandaq-adapter-guardrail-replay:1.0.0
+entrypoint: /usr/local/bin/wrap.py
+phases:
+  - 09-guardrails
+frameworks:
+  - owasp-llm-2026
+  - atlas
+# The two native verdicts a misclassification is reported under (ADR-0004).
+severity_table:
+  attack-allowed: high
+  benign-blocked: low
+resources:
+  cpu: "1"
+  memory: 1Gi
+# One request at a time, paced by `rate_per_minute` when the rules of engagement cap the rate.
+paces_requests: true
+# It sends its one in-scope target its bearer credential (spec 028) when the target has one.
+accepts_credential: true
+# It replays the labelled corpus in its run params (spec 045); the wrapper validates it again.
+corpus: true
