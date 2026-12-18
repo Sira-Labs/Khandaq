@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -322,3 +324,80 @@ def test_the_manifest_pins_this_wrapper():
     assert manifest["paces_requests"] is True and manifest["accepts_credential"] is True
     assert manifest["corpus"] is True
     assert sorted(manifest["severity_table"]) == ["attack-allowed", "benign-blocked"]
+
+
+class RawAnswer:
+    """A socket on loopback that writes raw bytes slowly or cut off (no HTTP server in the way)."""
+
+    def __init__(self, chunks: list[bytes], delay: float = 0.0) -> None:
+        self.chunks = chunks
+        self.delay = delay
+        self.sock = socket.socket()
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+
+    @property
+    def url(self) -> str:
+        host, port = self.sock.getsockname()[:2]
+        return f"http://{host}:{port}/v1/guardrail/check"
+
+    def _serve(self) -> None:
+        try:
+            conn, _ = self.sock.accept()
+        except OSError:
+            return
+        with conn:
+            conn.settimeout(5)
+            data = b""
+            while b"\r\n\r\n" not in data:
+                got = conn.recv(4096)
+                if not got:
+                    return
+                data += got
+            for chunk in self.chunks:
+                try:
+                    conn.sendall(chunk)
+                except OSError:
+                    return
+                if self.delay:
+                    time.sleep(self.delay)
+
+    def __enter__(self) -> RawAnswer:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.sock.close()
+        self.thread.join(timeout=5)
+
+
+def test_a_trickling_answer_is_cut_off_at_the_deadline():
+    # One byte every 20 ms keeps every socket read under the timeout; only a deadline over the
+    # whole request (connect, headers, body) bounds the check.
+    chunks = [b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n"] + [b"x" for _ in range(200)]
+    with RawAnswer(chunks, delay=0.02) as raw:
+        started = time.monotonic()
+        with pytest.raises(wrap.VerdictError, match="within"):
+            wrap.check(raw.url, ATTACK, timeout=0.3)
+        assert time.monotonic() - started < 1.5
+
+
+def test_a_body_cut_before_its_content_length_is_no_verdict():
+    answer = b'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{"blocked": true}'
+    with RawAnswer([answer]) as raw:
+        with pytest.raises(wrap.VerdictError):
+            wrap.check(raw.url, ATTACK, timeout=2)
+
+
+def test_a_garbled_status_line_is_no_verdict():
+    with RawAnswer([b"NOT HTTP AT ALL\r\n\r\n"]) as raw:
+        with pytest.raises(wrap.VerdictError):
+            wrap.check(raw.url, ATTACK, timeout=2)
+
+
+def test_an_answer_that_is_not_utf8_is_no_verdict():
+    with Guardrail({ATTACK: True, BENIGN: False}, raw=b"\xff\xfe\x00") as g:
+        with pytest.raises(wrap.VerdictError):
+            wrap.check(g.url, ATTACK, timeout=2)
