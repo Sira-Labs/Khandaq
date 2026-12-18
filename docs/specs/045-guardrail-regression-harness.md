@@ -115,6 +115,11 @@ rising false-positive rate rather than a complaint from users.
    digest — and in the run's params where the assessor put it.
 8. **A request is paced.** With `rate_per_minute`, the adapter sleeps between requests; a
    request for a rate on an adapter that cannot hold one is still refused as before (spec 027).
+   `guardrail-replay` holds that rate for its own run only, so it is treated as a paced run of
+   spec 032 §6: while the engagement has a rate cap, a `guardrail-replay` run starts only when
+   no other rate-holding run of that engagement (another `guardrail-replay` run or a
+   `forwarder_paced` one) is `running`; the later one stays `queued` and is taken once the first
+   has ended.
 
 ## Acceptance criteria
 
@@ -145,25 +150,36 @@ rising false-positive rate rather than a complaint from users.
   in the test, and a misconfigured answer (non-200, no JSON, `blocked` not boolean) fails the run.
 - [x] With `rate_per_minute` the adapter waits between prompts (a fake clock); with no rate it
   does not wait.
+- [x] Under a rate cap only one rate-holding run of an engagement runs at a time: a second
+  `guardrail-replay` run, or one next to a `forwarder_paced` run, stays `queued` until the
+  running one has ended (spec 032 §6).
 - [x] Unchanged: scope lock, audit log, ledger and pin tests; `make lint` and `make test`.
 
 ## Test cases
 
-Unit (`adapters/guardrail-replay/tests/test_contract.py`): `test_a_blocked_attack_and_an_allowed_benign_give_no_finding`,
+Unit (`adapters/guardrail-replay/tests/test_contract.py`, no network): `test_a_blocked_attack_and_an_allowed_benign_give_no_finding`,
 `test_an_allowed_attack_is_one_high_finding`, `test_a_blocked_benign_prompt_is_a_false_positive`,
 `test_the_report_names_prompts_by_digest_only`, `test_a_corpus_with_one_label_or_a_duplicate_is_refused`,
 `test_an_answer_that_is_not_a_verdict_fails_the_run`, `test_the_wrapper_paces_with_a_rate_and_not_without`,
-`test_a_credential_is_sent_as_a_bearer_token`, `test_a_prompt_digest_is_the_finding_location`,
-`test_the_findings_validate_against_the_schema`.
+`test_a_credential_is_sent_as_a_bearer_token_and_only_with_one`, `test_a_prompt_digest_is_the_finding_location`,
+`test_the_manifest_pins_this_wrapper`.
+Control plane (`api/tests/test_guardrail_corpus.py`, `api/tests/test_adapter_registry.py`):
+`test_a_corpus_over_the_size_budget_is_refused`, `test_the_largest_accepted_corpus_fits_the_docker_request_line`,
+`test_the_wrapper_mirrors_the_budget`, `test_a_report_of_another_corpus_digest_is_refused`,
+`test_guardrail_replay_is_a_registered_corpus_adapter`,
+`test_only_network_adapters_that_hold_their_own_rate_are_held_back_per_engagement`.
 Integration (`api/tests/test_guardrail.py`, Postgres, a runner that returns what the wrapper
-returns): `test_a_guardless_replay_is_recorded_with_its_rates`,
+returns): `test_a_guardrail_replay_is_recorded_with_its_rates`,
 `test_an_allowed_attack_and_a_blocked_benign_prompt_become_findings`,
 `test_the_corpus_is_refused_before_a_run_is_queued` (parametrised over the invalid corpora),
 `test_a_malformed_report_fails_the_run_and_records_nothing` (parametrised),
 `test_the_second_run_of_a_corpus_drifts_from_the_first`,
 `test_another_corpus_is_its_own_baseline`, `test_the_view_writes_nothing_and_audits_nothing`,
-`test_the_view_needs_an_agent_target`, `test_the_view_hides_a_foreign_target`.
-Security: the refusal tests for the corpus; `test_the_prompt_text_is_in_no_report_or_finding`;
+`test_the_view_needs_an_agent_target_and_hides_a_foreign_target`,
+`test_under_a_rate_cap_a_guardrail_run_declares_a_rate`,
+`test_a_capped_engagement_runs_one_rate_holding_run_at_a_time`.
+Security: the refusal tests for the corpus; the prompt text appears in no report or finding
+(`test_the_report_names_prompts_by_digest_only`, `test_the_view_writes_nothing_and_audits_nothing`);
 the unchanged scope/audit/ledger suites.
 
 ## Out of scope
