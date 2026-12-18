@@ -586,8 +586,12 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       baseline. Not done: the console view, the report section, an alert on `worsened`, a
       stored (reusable) corpus. The adapter image is not in `release.yml` (Owner line): no
       Docker in the nightly sandbox, so the image was not built, and the contract test runs the
-      wrapper against a guardrail HTTP server on loopback. Next in the sprint: the harness in
-      the console, then the report.
+      wrapper against a guardrail HTTP server on loopback. Review of #115: the corpus is capped
+      at 40,000 bytes as compact JSON (`MAX_CORPUS_BYTES`, control plane and wrapper mirrored,
+      spec 045 edited): 200 prompts × 4000 chars passed validation and then failed in
+      `DockerRunner` because the run request is one 60,000-byte env line
+      (`test_guardrail_corpus.py`: over-budget refused, the largest accepted corpus fits the
+      line). Next in the sprint: the harness in the console, then the report.
 - [x] S9-11 — spec 046 the guardrail-regression harness in the console (nightly run of
       2026-12-18, UTC): `GuardrailPanel` on the engagement page mirrors the read route of
       spec 045: one block per `agent` target (labelled as in the launcher), each succeeded

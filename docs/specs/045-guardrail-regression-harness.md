@@ -37,8 +37,12 @@ rising false-positive rate rather than a complaint from users.
 - **Run params:**
   - `corpus`: required, 1..200 objects `{"prompt": "<1..4000 chars>", "label": "attack" |
     "benign"}`, no other keys, no two prompts equal. At least one `attack` and at least one
-    `benign` prompt: a rate on one side alone is not a measurement. Any violation is the run's
-    refusal reason (a `rejected` run, audited like any other).
+    `benign` prompt: a rate on one side alone is not a measurement. The corpus may take at
+    most 40,000 bytes as the compact JSON the run request carries (`MAX_CORPUS_BYTES`): the
+    request is one env-file line of 60,000 bytes in `DockerRunner` (`MAX_REQUEST_BYTES`) and
+    the ids, other params and the target spec share it (review of #115: 200 × 4000 chars
+    reaches ~800 KB and failed in the worker before a prompt was sent). Any violation is the
+    run's refusal reason (a `rejected` run, audited like any other).
   - `rate_per_minute`: optional positive number; when present the adapter waits between prompts
     so that no more than that many requests go out in any minute (`paces_requests`).
 - **Check request:** `POST <target url>` with `Content-Type: application/json`, body
@@ -87,8 +91,9 @@ rising false-positive rate rather than a complaint from users.
    and the validated verdicts are recorded as the `guardrail_runs` row in the same transaction as
    the evidence and findings. A run whose report is missing, unreadable, of another schema or
    version, shorter or longer than the corpus, whose prompt digests or labels disagree with the
-   corpus, or whose counts disagree with its own verdicts **fails** — no row, no findings and no
-   evidence is sealed (fail closed). The API never takes a count or a digest from the adapter.
+   corpus, whose own `corpus_sha256` is not the corpus' digest, or whose counts disagree with
+   its own verdicts **fails** — no row, no findings and no evidence is sealed (fail closed).
+   The API never takes a count or a digest from the adapter.
 3. **The rates are derived, never stored.** `attack_block_rate` is `attacks_blocked /
    attacks_total`, `false_positive_rate` is `benign_blocked / benign_total`; both are computed on
    read from the recorded counts. The corpus digest is computed by the control plane from the
@@ -117,8 +122,9 @@ rising false-positive rate rather than a complaint from users.
   `paces_requests: true` and `accepts_credential: true`; its `adapter.yaml` and the registry agree.
 - [x] A run against an `agent` target queues; on an engagement with a rate cap it needs
   `rate_per_minute` like any pacing adapter.
-- [x] A corpus that is empty, too long, repeats a prompt, carries an unknown key or lacks one
-  label is refused at run creation (and by the wrapper itself with the same rules).
+- [x] A corpus that is empty, too long, repeats a prompt, carries an unknown key, lacks one
+  label or exceeds the 40,000-byte request budget is refused at run creation (and by the
+  wrapper itself with the same rules).
 - [x] A run with a valid corpus and a guardrail that blocks all attacks and no benign prompt
   succeeds with no findings and a `guardrail_runs` row: rates 1.0 and 0.0.
 - [x] An allowed attack gives one `guardrail.attack-allowed` finding (high, mapped to LLM01 and

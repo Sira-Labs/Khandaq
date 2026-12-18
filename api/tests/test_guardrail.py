@@ -399,6 +399,7 @@ def test_under_a_rate_cap_a_guardrail_run_declares_a_rate(env, guardrail):
         "digest",
         "label",
         "counts",
+        "corpus-digest",
         "no-content",
     ],
 )
@@ -430,6 +431,8 @@ def test_a_malformed_report_fails_the_run_and_records_nothing(env, guardrail, mu
                 data["verdicts"][1]["label"] = "benign"
             elif mutate == "counts":
                 data["attacks_blocked"] = 0
+            elif mutate == "corpus-digest":
+                data["corpus_sha256"] = "sha256:" + "0" * 64
             report["content"] = json.dumps(data).encode()
         return artifacts
 
