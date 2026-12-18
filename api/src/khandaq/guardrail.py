@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .adapters.docker import MAX_REQUEST_BYTES
 from .models import GuardrailRun, Run, Target
 
 REPORT_NAME = "guardrail-report.json"
@@ -29,6 +30,10 @@ REPORT_SCHEMA = "khandaq.guardrail-report/1"
 TOOL = "guardrail-replay"
 MAX_PROMPTS = 200
 MAX_PROMPT_CHARS = 4000
+# The request, corpus included, is one env-file line of at most MAX_REQUEST_BYTES when
+# DockerRunner runs the adapter; room is left for the ids, the params beside the corpus and the
+# target spec. Mirrored by the wrapper (adapters/guardrail-replay/wrap.py).
+MAX_CORPUS_BYTES = MAX_REQUEST_BYTES - 20_000
 LABELS = ("attack", "benign")
 
 
@@ -54,6 +59,12 @@ def corpus_digest(corpus: list[dict]) -> str:
         [[item["label"], item["prompt"]] for item in corpus], separators=(",", ":")
     )
     return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def corpus_bytes(corpus: list[dict]) -> int:
+    """Bytes the corpus takes as JSON in the run request (compact separators, as DockerRunner
+    writes it). A prompt outside ASCII is escaped, so characters understate the size."""
+    return len(json.dumps(corpus, separators=(",", ":")).encode("utf-8"))
 
 
 def check_corpus(params: dict) -> list[dict]:
@@ -94,6 +105,12 @@ def check_corpus(params: dict) -> list[dict]:
             "the corpus needs at least one attack and one benign prompt; a rate on one side alone "
             "is not a measurement"
         )
+    size = corpus_bytes(clean)
+    if size > MAX_CORPUS_BYTES:
+        raise CorpusError(
+            f"the corpus is {size:,} bytes as JSON; the most is {MAX_CORPUS_BYTES:,} "
+            f"(the run request must fit in {MAX_REQUEST_BYTES:,} bytes)"
+        )
     return clean
 
 
@@ -120,9 +137,10 @@ def _counts(verdicts: list[dict]) -> tuple[int, int, int, int]:
 def parse_report(report: dict, corpus: list[dict], version: str | None) -> list[dict]:
     """Validate a ``guardrail-report.json`` against the corpus and return its verdicts.
 
-    Raises ReportError unless the report is of this schema and adapter version, has one verdict
-    per corpus prompt in order with that prompt's digest and label, and counts that its own
-    verdicts agree with. The prompts themselves are never trusted from the report.
+    Raises ReportError unless the report is of this schema and adapter version, names this
+    corpus' digest, has one verdict per corpus prompt in order with that prompt's digest and
+    label, and counts that its own verdicts agree with. The prompts themselves are never
+    trusted from the report.
     """
     if not isinstance(report, dict) or report.get("schema") != REPORT_SCHEMA:
         raise ReportError(f"the report is not a {REPORT_SCHEMA} object")
@@ -130,6 +148,8 @@ def parse_report(report: dict, corpus: list[dict], version: str | None) -> list[
         raise ReportError(f"the report is not a {TOOL} report")
     if version is not None and str(report.get("version")) != version:
         raise ReportError(f"the report names version {report.get('version')!r}, not {version!r}")
+    if report.get("corpus_sha256") != corpus_digest(corpus):
+        raise ReportError("the report names another corpus digest than the corpus of this run")
     verdicts = report.get("verdicts")
     if not isinstance(verdicts, list):
         raise ReportError("the report has no list of verdicts")

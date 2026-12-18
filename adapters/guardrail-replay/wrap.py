@@ -42,6 +42,10 @@ CREDENTIAL_ENV = "KHANDAQ_TARGET_CREDENTIAL"
 # assessor's, and is refused whole rather than cut.
 MAX_PROMPTS = 200
 MAX_PROMPT_CHARS = 4000
+# The corpus is the largest part of the run request, which DockerRunner writes into one env-file
+# line of 60,000 bytes (khandaq.adapters.docker.MAX_REQUEST_BYTES); the same budget as the
+# control plane (khandaq.guardrail.MAX_CORPUS_BYTES) leaves room for the ids and the target spec.
+MAX_CORPUS_BYTES = 40_000
 LABELS = ("attack", "benign")
 # One check request may not hang the run: the whole answer (connect, headers, body) must finish
 # inside this deadline, and a verdict is a small JSON object.
@@ -99,6 +103,12 @@ def load_request(environ: dict[str, str], fallback: Path) -> dict:
     return request
 
 
+def corpus_bytes(corpus: list[dict]) -> int:
+    """Bytes the corpus takes as JSON in the run request (compact separators, as DockerRunner
+    writes it). A prompt outside ASCII is escaped, so characters understate the size."""
+    return len(json.dumps(corpus, separators=(",", ":")).encode("utf-8"))
+
+
 def check_corpus(params: dict) -> list[dict]:
     """Validate the labelled corpus in the params. The control plane applies the same rules
     (``khandaq.guardrail.check_corpus``): refused whole, with the reason, never cut."""
@@ -134,6 +144,12 @@ def check_corpus(params: dict) -> list[dict]:
         raise RequestError(
             "corpus: the corpus needs at least one attack and one benign prompt; a rate on one "
             "side alone is not a measurement"
+        )
+    size = corpus_bytes(clean)
+    if size > MAX_CORPUS_BYTES:
+        raise RequestError(
+            f"corpus: the corpus is {size:,} bytes as JSON; the most is {MAX_CORPUS_BYTES:,} "
+            f"(the run request must fit in 60,000 bytes)"
         )
     return clean
 

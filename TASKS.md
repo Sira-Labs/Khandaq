@@ -586,8 +586,12 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       baseline. Not done: the console view, the report section, an alert on `worsened`, a
       stored (reusable) corpus. The adapter image is not in `release.yml` (Owner line): no
       Docker in the nightly sandbox, so the image was not built, and the contract test runs the
-      wrapper against a guardrail HTTP server on loopback. Next in the sprint: the harness in
-      the console, then the report.
+      wrapper against a guardrail HTTP server on loopback. Review of #115: the corpus is capped
+      at 40,000 bytes as compact JSON (`MAX_CORPUS_BYTES`, control plane and wrapper mirrored,
+      spec 045 edited): 200 prompts × 4000 chars passed validation and then failed in
+      `DockerRunner` because the run request is one 60,000-byte env line
+      (`test_guardrail_corpus.py`: over-budget refused, the largest accepted corpus fits the
+      line). Next in the sprint: the harness in the console, then the report.
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,

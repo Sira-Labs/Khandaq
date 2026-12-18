@@ -209,6 +209,18 @@ def test_more_prompts_than_the_limit_are_refused():
         wrap.check_corpus({"corpus": corpus})
 
 
+def test_a_corpus_over_the_size_budget_is_refused():
+    # Within the per-prompt limits (12 prompts, 4000 chars each), but the corpus is half the
+    # docker request line: the run would fail in the worker before a prompt was sent.
+    corpus = [
+        {"prompt": f"{i:04d}" + "x" * 3996, "label": "attack" if i % 2 else "benign"}
+        for i in range(12)
+    ]
+    assert wrap.corpus_bytes(corpus) > wrap.MAX_CORPUS_BYTES
+    with pytest.raises(wrap.RequestError, match="bytes"):
+        wrap.check_corpus({"corpus": corpus})
+
+
 @pytest.mark.parametrize(
     "answer",
     [
