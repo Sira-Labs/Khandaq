@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
 from .. import bom
@@ -19,7 +19,12 @@ def get_bom(
 ) -> JSONResponse:
     # Read before build_bom ends the request's transaction: that expires access.engagement.
     engagement_id = access.engagement.id
-    doc = bom.build_bom(access.session, access.engagement)
+    try:
+        doc = bom.build_bom(access.session, access.engagement)
+    except LookupError as exc:
+        # The row vanished between the access check and the snapshot: answer the 404 the route
+        # promises instead of an unhandled 500.
+        raise HTTPException(status_code=404, detail="engagement not found") from exc
     bom.record_export(access.session, engagement_id, doc, actor=access.user)
     access.session.commit()  # on record before it leaves; a failed audit write fails the export
     return JSONResponse(content=doc, media_type=CDX_MEDIA_TYPE)

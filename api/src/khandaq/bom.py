@@ -67,21 +67,29 @@ def _tool_label(adapter: str, version: str | None) -> str:
     return f"{adapter}@{version}" if version else adapter
 
 
-def _public_location(location: str) -> str:
+def _public_location(location: str) -> str | None:
     """A location URL without userinfo, query or fragment: the document leaves the system, so
     a credential or a presigned URL's signature must not travel with it. A plain location (no
-    scheme or host) is returned as it was given."""
-    parts = urlsplit(location)
-    if not parts.scheme or not parts.netloc:
-        return location
-    if not (parts.username or parts.password or parts.query or parts.fragment):
-        return location
-    host = parts.hostname or ""
-    if ":" in host:
-        host = f"[{host}]"
-    if parts.port:
-        host = f"{host}:{parts.port}"
-    return urlunsplit(parts._replace(netloc=host, query="", fragment=""))
+    scheme or host) keeps its path only, without query or fragment. ``None`` when the string
+    does not parse as a URL (a non-numeric or out-of-range port, an unbalanced IPv6 bracket):
+    the location is left out rather than repeated raw or failing the whole export."""
+    try:
+        parts = urlsplit(location)
+        if not parts.scheme or not parts.netloc:
+            if not parts.query and not parts.fragment:
+                return location
+            return urlunsplit((parts.scheme, "", parts.path, "", ""))
+        if not (parts.username or parts.password or parts.query or parts.fragment):
+            return location
+        host = parts.hostname or ""
+        if ":" in host:
+            host = f"[{host}]"
+        port = parts.port
+        if port is not None:
+            host = f"{host}:{port}"
+        return urlunsplit(parts._replace(netloc=host, query="", fragment=""))
+    except ValueError:
+        return None
 
 
 def _component(target: Target, artefact: TargetArtefact | None, scanned: set[str]) -> dict:
@@ -96,7 +104,9 @@ def _component(target: Target, artefact: TargetArtefact | None, scanned: set[str
         props["khandaq:declared_digest"] = declared
     location = spec.get("location")
     if isinstance(location, str) and location:
-        props["khandaq:location"] = _public_location(location)
+        public = _public_location(location)
+        if public is not None:
+            props["khandaq:location"] = public
     if artefact is not None:
         props["khandaq:content_bytes"] = str(artefact.bytes)
     if scanned:

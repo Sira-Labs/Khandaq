@@ -6,9 +6,14 @@ import datetime as dt
 import json
 import uuid
 
+import pytest
+from fastapi import HTTPException
+
 from khandaq import __version__
+from khandaq import bom as bom_module
 from khandaq.bom import SEVERITY_ORDER, assemble_bom
 from khandaq.models import Engagement, Finding, Run, Target, TargetArtefact
+from khandaq.routers.bom import get_bom
 
 NOW = dt.datetime(2026, 12, 18, 6, 30, tzinfo=dt.UTC)
 DIGEST_HEX = "ab" * 32
@@ -347,3 +352,52 @@ def test_a_location_carries_no_credentials():
     text = json.dumps(doc)
     assert "secret-token" not in text
     assert "X-Amz-Signature" not in text
+
+
+def test_a_malformed_location_is_left_out_instead_of_failing_the_export():
+    # `location` is a free-form string and POST /targets accepts these (scope.validate_target
+    # only requires a digest or a location): the export must not turn one into a 500 for the
+    # whole engagement, and must not repeat the raw string either.
+    bad = [
+        "https://host:abc/model?sig=1",
+        "https://[broken/model?sig=1",
+        "https://host:99999/model?sig=1",
+    ]
+    targets = [_target(f"tgt_{i}", "dataset", {"location": loc}) for i, loc in enumerate(bad)]
+    doc = _build(targets=targets)
+    assert len(doc["components"]) == 3
+    for component in doc["components"]:
+        assert "khandaq:location" not in _props(component)
+    text = json.dumps(doc)
+    for loc in bad:
+        assert loc not in text
+    assert "sig=1" not in text
+
+
+def test_a_plain_location_loses_its_query_and_fragment():
+    plain = _target("tgt_plain", "dataset", {"location": "models/run.bin?X-Amz-Signature=abc#x"})
+    file_url = _target("tgt_file", "dataset", {"location": "file:///srv/m.bin?token=x"})
+    doc = _build(targets=[plain, file_url])
+    props = {c["name"]: _props(c) for c in doc["components"]}
+    assert props["tgt_plain"]["khandaq:location"] == "models/run.bin"
+    assert props["tgt_file"]["khandaq:location"] == "file:///srv/m.bin"
+    text = json.dumps(doc)
+    assert "X-Amz-Signature" not in text and "token=x" not in text
+
+
+def test_a_vanished_engagement_is_a_404(monkeypatch):
+    class _Engagement:
+        id = "eng_0000000000000001"
+
+    class _Access:
+        session = object()
+        user = None
+        engagement = _Engagement()
+
+    def _gone(*_args, **_kwargs):
+        raise LookupError("engagement not found in snapshot")
+
+    monkeypatch.setattr(bom_module, "build_bom", _gone)
+    with pytest.raises(HTTPException) as raised:
+        get_bom(_Access())  # type: ignore[arg-type]
+    assert raised.value.status_code == 404

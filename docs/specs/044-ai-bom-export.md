@@ -97,8 +97,10 @@ can feed it into the admission gate in CI and to a customer's supply-chain inven
    content and returns no artefact bytes or credentials. It contains ids, sizes, digests,
    names, titles and rule ids from stored rows only. A `location` that is a URL is emitted
    without userinfo, query string or fragment (`https://user:pw@host/p?X-Amz-Signature=…`
-   becomes `https://host/p`), so a secret or a presigned URL's signature never leaves in the
-   document; a plain location is emitted as given. No file is written.
+   becomes `https://host/p`), and a plain location (no scheme or host) keeps its path without
+   query string or fragment, so a secret or a presigned URL's signature never leaves in the
+   document; a location that does not parse as a URL (a non-numeric or out-of-range port, an
+   unbalanced IPv6 bracket) is left out rather than repeated raw. No file is written.
 6. **Fail closed on the audit write.** Like a report export, the `bom.exported` entry is
    committed before the document leaves; if the audit write fails the response is an error.
 7. **Invariants.** A non-member is refused as on every engagement route (`403`), an unknown

@@ -651,7 +651,7 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       properties). Read from one `REPEATABLE READ` snapshot like the report; answered as
       `application/vnd.cyclonedx+json`; audited `bom.exported` (spec version, counts) and
       committed before the response. Any member may export. 12 unit tests and 7 Postgres
-      tests; the whole api suite (603 tests) passed against Postgres 16 locally and a sample
+      tests; the whole api suite (759 tests) passed against Postgres 16 locally and a sample
       validated against the official CycloneDX 1.7 JSON schema. Decisions: the engagement is
       `metadata.component` (`application`, `bom-ref engagement:<id>`); a component is named by
       its target id because a target has no name — its identity is the digest; a declared
@@ -669,7 +669,10 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       and the evidence key are absent) and the fail-closed audit write; the Khandaq tool
       version is asserted against `__version__`; `khandaq:location` is emitted as a URL
       without userinfo, query or fragment (a presigned URL's signature must not leave in the
-      BOM), plain locations unchanged; the route reads the engagement id before the snapshot
+      BOM), a plain location keeps its path without query or fragment, and a location that does
+      not parse as a URL is left out instead of failing the export (review of #114: a
+      non-numeric port or an unbalanced IPv6 bracket raised `ValueError` in `_public_location`;
+      a vanished engagement row is a 404, not a 500); the route reads the engagement id before the snapshot
       ends the request transaction; an unknown finding status fails the export instead of
       falling back to `in_triage`; the spec notes that `id` is the rule id and may repeat —
       `bom-ref` identifies a vulnerability. Next in the sprint: the guardrail-regression
