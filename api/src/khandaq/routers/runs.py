@@ -10,12 +10,18 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 
-from .. import consensus
+from .. import consensus, guardrail
 from ..deps import EngagementAccess, require_engagement_role
 from ..models import Finding, Run, Target
 from ..runs import RunError
 from ..runs import create_run as create_run_service
-from ..schemas import FindingOut, RunCreate, RunOut, ScannerConsensusOut
+from ..schemas import (
+    FindingOut,
+    GuardrailOut,
+    RunCreate,
+    RunOut,
+    ScannerConsensusOut,
+)
 
 router = APIRouter(prefix="/api/engagements", tags=["runs"])
 
@@ -95,3 +101,21 @@ def scanner_consensus(
     if target.type != "model_artifact":
         raise HTTPException(409, "scanners are compared on a model_artifact target only")
     return consensus.consensus(access.session, target)
+
+
+@router.get("/{engagement_id}/targets/{target_id}/guardrail", response_model=GuardrailOut)
+def guardrail_history(
+    target_id: str,
+    access: EngagementAccess = Depends(require_engagement_role()),
+) -> GuardrailOut:
+    """The guardrail-regression harness on this agent target: each replay's block rate and
+    false-positive rate and its drift against the previous run of the same corpus (spec 045).
+    Read-only: it derives rates from recorded counts and changes nothing."""
+    target = access.session.get(Target, target_id)
+    if target is None or target.engagement_id != access.engagement.id:
+        raise HTTPException(404, "target not found in this engagement")
+    if target.type != "agent":
+        raise HTTPException(409, "the guardrail harness measures an agent target only")
+    return GuardrailOut.model_validate(
+        {"target_id": target.id, "runs": guardrail.history(access.session, target)}
+    )
