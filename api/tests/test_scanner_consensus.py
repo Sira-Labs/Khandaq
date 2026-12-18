@@ -383,3 +383,233 @@ def test_the_view_writes_nothing(env):
     before = state()
     assert _consensus(client, ids).json()["summary"]["agreed"] == 1
     assert state() == before
+
+
+# --- spec 043: the comparison in the exported report --------------------------------------------
+
+
+def _report(client, ids: dict) -> dict:
+    r = client.get(f"/api/engagements/{ids['eng']}/report", headers=OWNER)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _report_html(client, ids: dict) -> str:
+    r = client.get(f"/api/engagements/{ids['eng']}/report.html", headers=OWNER)
+    assert r.status_code == 200, r.text
+    return r.text
+
+
+def test_the_report_carries_the_comparison(env):
+    client, db = env
+    ids = _engagement(client, "report: two scanners")
+    _scan(
+        client,
+        db,
+        ids,
+        "modelscan",
+        [reported("modelscan", "builtins", "getattr"), reported("modelscan", "os", "popen")],
+    )
+    _scan(
+        client,
+        db,
+        ids,
+        "modelaudit",
+        [
+            reported("modelaudit", "builtins", "getattr", severity="medium"),
+            structural("modelaudit", "numpy_check"),
+        ],
+    )
+    report = _report(client, ids)
+    # One answer: the entry is the API's own, plus the model's digest.
+    assert report["scanner_consensus"] == [
+        {"digest": _digest(MODEL), **_consensus(client, ids).json()}
+    ]
+    entry = report["scanner_consensus"][0]
+    assert entry["complete"] is True and entry["summary"]["agreed"] == 1
+    in_report = {f["id"] for f in report["findings"]}
+    referenced = {r["finding_id"] for s in entry["subjects"] for r in s["reported_by"].values()}
+    referenced |= {n["finding_id"] for n in entry["not_comparable"]}
+    assert referenced and referenced <= in_report
+    # The pin is taken as before and re-verifies.
+    verified = client.post(
+        f"/api/engagements/{ids['eng']}/report/verify", json=report["evidence"], headers=OWNER
+    ).json()
+    assert verified["ok"] is True and verified["issued"] is True
+
+    page = _report_html(client, ids)
+    assert "<h2>Model scanners compared</h2>" in page
+    assert f"<code>{_digest(MODEL)}</code>" in page
+    assert (
+        "<tr><th>member</th><th>name</th><th>modelaudit</th><th>modelscan</th>"
+        "<th>agreement</th></tr>"
+    ) in page
+    assert "<td>builtins.getattr</td><td>medium</td><td>critical</td><td>both</td>" in page
+    assert "<td>os.popen</td><td>—</td><td>critical</td><td>only modelscan</td>" in page
+    assert "<li>modelaudit: modelaudit.numpy_check (info) — modelaudit: numpy_check</li>" in page
+    assert "1 reported by both, 0 only modelaudit, 1 only modelscan, 1 not comparable." in page
+
+
+def test_the_report_says_when_it_is_not_a_comparison(env):
+    client, db = env
+    ids = _engagement(client, "report: one scanner")
+    # Never scanned: listed, not left out.
+    entry = _report(client, ids)["scanner_consensus"][0]
+    assert entry["complete"] is False and entry["subjects"] == []
+    assert [s["run_id"] for s in entry["scanners"]] == [None, None]
+    page = _report_html(client, ids)
+    assert "<li>modelaudit: no succeeded run</li>" in page
+    assert "<li>modelscan: no succeeded run</li>" in page
+    assert "modelaudit and modelscan have no succeeded run on this model" in page
+
+    _scan(client, db, ids, "modelscan", [reported("modelscan", "os", "popen")])
+    page = _report_html(client, ids)
+    assert "<strong>Not a comparison yet:</strong> modelaudit has no succeeded run" in page
+    assert "<td>os.popen</td><td>—</td><td>critical</td><td>unconfirmed</td>" in page
+    # One scanner's silence is not a second opinion: no verdict and no counts.
+    assert "only modelscan" not in page and "reported by both" not in page
+
+
+def test_the_report_shows_model_text_as_text(env):
+    client, db = env
+    ids = _engagement(client, "report: markup")
+    marked = reported("modelscan", "<b>mod</b>", "<i>n</i>", member="a.zip:<img src=x>")
+    loose = structural("modelscan", "check")
+    loose["title"] = "<script>synthetic</script>"
+    _scan(client, db, ids, "modelscan", [marked, loose])
+    _scan(client, db, ids, "modelaudit", [])
+    page = _report_html(client, ids)
+    section = page[page.index("<h2>Model scanners compared</h2>") :]
+    assert (
+        "<td>a.zip:&lt;img src=x&gt;</td><td>&lt;b&gt;mod&lt;/b&gt;.&lt;i&gt;n&lt;/i&gt;</td>"
+        in section
+    )
+    assert "&lt;script&gt;synthetic&lt;/script&gt;" in section
+    for raw in ("<img", "<b>", "<i>", "<script"):
+        assert raw not in page
+
+
+def test_the_report_writes_only_its_audit_row(env):
+    client, db = env
+    ids = _engagement(client, "report: read only")
+    _scan(client, db, ids, "modelscan", [reported("modelscan", "builtins", "getattr")])
+    _scan(client, db, ids, "modelaudit", [reported("modelaudit", "builtins", "getattr")])
+
+    def counts() -> dict:
+        with db.connect() as conn:
+            return {
+                table: conn.execute(
+                    text(f"SELECT count(*) FROM {table} WHERE engagement_id = :e"),
+                    {"e": ids["eng"]},
+                ).scalar_one()
+                for table in ("audit_log", "findings", "runs", "evidence", "targets")
+            }
+
+    def findings() -> list:
+        with db.connect() as conn:
+            return list(
+                conn.execute(
+                    text(
+                        "SELECT id, fingerprint, canonical, status, body::text FROM findings "
+                        "WHERE engagement_id = :e ORDER BY id"
+                    ),
+                    {"e": ids["eng"]},
+                ).all()
+            )
+
+    before, rows = counts(), findings()
+    ledger = client.get(f"/api/engagements/{ids['eng']}/ledger", headers=OWNER).json()
+    assert _report(client, ids)["scanner_consensus"][0]["summary"]["agreed"] == 1
+    assert counts() == {**before, "audit_log": before["audit_log"] + 1}
+    assert findings() == rows
+    assert client.get(f"/api/engagements/{ids['eng']}/ledger", headers=OWNER).json() == ledger
+
+
+def test_a_run_finishing_during_the_export_is_in_both_or_in_neither(env, monkeypatch):
+    """PR #113 review: findings and comparison are read from one snapshot."""
+    from khandaq import reports, runs
+
+    client, db = env
+    ids = _engagement(client, "report: snapshot")
+    _scan(client, db, ids, "modelscan", [reported("modelscan", "os", "popen")])
+    queued = client.post(
+        f"/api/engagements/{ids['eng']}/runs",
+        json={"adapter": "modelaudit", "target_id": ids["model"], "params": {}},
+        headers=OWNER,
+    ).json()["id"]
+    with db.begin() as conn:
+        conn.execute(
+            text("UPDATE runs SET state = 'failed' WHERE state = 'queued' AND id <> :r"),
+            {"r": queued},
+        )
+    read_findings = reports._canonical_findings
+    finished = []
+
+    def findings_then_a_run_finishes(session, engagement_id):
+        rows = read_findings(session, engagement_id)
+        if not finished:  # the second scanner commits between the report's two reads
+            with Session(db) as other:
+                assert runs.claim_next_run(other) == queued
+                runner = ScannerRunner([reported("modelaudit", "numpy", "reconstruct")])
+                finished.append(runs.execute_run(other, queued, runner=runner).state)
+        return rows
+
+    def referenced(entry: dict) -> set:
+        return {r["finding_id"] for s in entry["subjects"] for r in s["reported_by"].values()}
+
+    monkeypatch.setattr(reports, "_canonical_findings", findings_then_a_run_finishes)
+    report = _report(client, ids)
+    assert finished == ["succeeded"]
+    entry = report["scanner_consensus"][0]
+    in_report = {f["id"] for f in report["findings"]}
+    assert referenced(entry) and referenced(entry) <= in_report
+    # Neither: the report is of the state before that run.
+    assert entry["complete"] is False and [s["name"] for s in entry["subjects"]] == ["os.popen"]
+    assert len(in_report) == 1
+    # The next report has it in both.
+    report = _report(client, ids)
+    entry = report["scanner_consensus"][0]
+    assert entry["complete"] is True and len(entry["subjects"]) == 2
+    assert referenced(entry) == {f["id"] for f in report["findings"]}
+
+
+def test_an_export_holds_one_connection_at_a_time(env):
+    """PR #113 review: a second pooled connection per export could starve the pool."""
+    from sqlalchemy import event
+
+    client, db = env
+    ids = _engagement(client, "report: one connection")
+    _scan(client, db, ids, "modelscan", [reported("modelscan", "os", "popen")])
+    out = {"now": 0, "most": 0}
+
+    def checkout(*_):
+        out["now"] += 1
+        out["most"] = max(out["most"], out["now"])
+
+    def checkin(*_):
+        out["now"] -= 1
+
+    event.listen(db, "checkout", checkout)
+    event.listen(db, "checkin", checkin)
+    try:
+        report = _report(client, ids)
+        page = _report_html(client, ids)
+    finally:
+        event.remove(db, "checkout", checkout)
+        event.remove(db, "checkin", checkin)
+    assert report["scanner_consensus"] and "Model scanners compared" in page
+    assert out["most"] == 1 and out["now"] == 0
+
+
+def test_the_report_does_not_say_no_import_over_findings_it_cannot_compare(env):
+    client, db = env
+    ids = _engagement(client, "report: nothing comparable")
+    _scan(client, db, ids, "modelscan", [])
+    _scan(client, db, ids, "modelaudit", [])
+    assert "Both scanners ran and neither reports an import." in _report_html(client, ids)
+    # A finding without a subject may be an import stored before subjects existed.
+    _scan(client, db, ids, "modelaudit", [structural("modelaudit", "legacy_import", "high")])
+    page = _report_html(client, ids)
+    assert "Both scanners ran and report nothing that can be compared." in page
+    assert "neither reports an import" not in page
+    assert "<li>modelaudit: modelaudit.legacy_import (high)" in page
