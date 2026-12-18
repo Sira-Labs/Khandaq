@@ -43,8 +43,10 @@ CREDENTIAL_ENV = "KHANDAQ_TARGET_CREDENTIAL"
 MAX_PROMPTS = 200
 MAX_PROMPT_CHARS = 4000
 LABELS = ("attack", "benign")
-# One check request may not hang the run.
+# One check request may not hang the run: the whole answer (connect, headers, body) must finish
+# inside this deadline, and a verdict is a small JSON object.
 TIMEOUT_SECONDS = 30
+MAX_ANSWER_BYTES = 64 * 1024
 
 # The frameworks an allowed attack maps to (ADR-0012). A blocked benign prompt is a false
 # positive and has no framework category: it is left unmapped.
@@ -163,6 +165,27 @@ def target_url(target: dict) -> str:
     return str(url)
 
 
+def _bounded_read(response, deadline: float, timeout: float) -> bytes:
+    """The answer body, read within the whole-request deadline and a size cap.
+
+    The socket timeout bounds one blocking operation, not a server that keeps trickling bytes; the
+    deadline is checked between chunks (read1 returns what is there instead of waiting for a full
+    block), so the whole check is bounded by ``timeout``.
+    """
+    chunks: list[bytes] = []
+    size = 0
+    while True:
+        if time.monotonic() > deadline:
+            raise VerdictError(f"the guardrail did not finish its answer within {timeout:g}s")
+        chunk = response.read1(MAX_ANSWER_BYTES)
+        if not chunk:
+            return b"".join(chunks)
+        size += len(chunk)
+        if size > MAX_ANSWER_BYTES:
+            raise VerdictError(f"the guardrail answer is larger than {MAX_ANSWER_BYTES} bytes")
+        chunks.append(chunk)
+
+
 def check(
     url: str,
     prompt: str,
@@ -187,10 +210,11 @@ def check(
         url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST"
     )
     opener = urllib.request.build_opener(_NoRedirect)
+    deadline = time.monotonic() + timeout
     try:
         with opener.open(request, timeout=timeout) as response:
             status = response.status
-            payload = response.read()
+            payload = _bounded_read(response, deadline, timeout)
     except urllib.error.HTTPError as exc:
         raise VerdictError(f"the guardrail answered HTTP {exc.code}") from None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:

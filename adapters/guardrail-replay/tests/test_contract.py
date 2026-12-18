@@ -217,6 +217,7 @@ def test_more_prompts_than_the_limit_are_refused():
         {"status": 200, "raw": b"not json"},
         {"status": 200, "raw": b'{"verdict": "block"}'},
         {"status": 200, "raw": b'{"blocked": "true"}'},
+        {"status": 200, "raw": b'{"blocked": true, "pad": "' + b"x" * 70000 + b'"}'},
     ],
 )
 def test_an_answer_that_is_not_a_verdict_fails_the_run(tmp_path, answer):

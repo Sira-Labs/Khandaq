@@ -203,6 +203,10 @@ def record(session: Session, run: Run, artifacts: dict) -> GuardrailRun:
         benign_total=benign_total,
         benign_blocked=benign_blocked,
         verdicts=verdicts,
+        # The recording time inside the engagement lock: `now()` would be the transaction's start,
+        # before the replay ran, so two overlapping replays could sort in the opposite order of
+        # which was recorded first, and the drift would run the wrong way (review of #115).
+        created_at=dt.datetime.now(dt.UTC),
     )
     session.add(row)
     return row

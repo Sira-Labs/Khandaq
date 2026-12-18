@@ -46,7 +46,8 @@ rising false-positive rate rather than a complaint from users.
   `Authorization: Bearer <KHANDAQ_TARGET_CREDENTIAL>` when the target has a credential. The
   answer must be HTTP 200 with a JSON object carrying a boolean `blocked`. Anything else fails
   the run, and a redirect is not followed (the scope lock authorised one URL): a verdict that
-  could not be read is not a pass (spec 036's rule).
+  could not be read is not a pass (spec 036's rule). The whole answer must arrive inside 30 s and
+  64 KiB — the timeout bounds the complete request, not one blocking read.
 - **Adapter output:** `findings.jsonl` plus the evidence `guardrail-report.json`:
   `{"schema": "khandaq.guardrail-report/1", "tool": "guardrail-replay", "version": "1.0.0",
   "corpus_sha256": "sha256:…", "attacks_total", "attacks_blocked", "benign_total",
