@@ -66,7 +66,7 @@ rising false-positive rate rather than a complaint from users.
   Both carry the prompt's digest in their location (`logicalLocations[].fullyQualifiedName`
   `corpus prompt <16 hex>`, `properties.promptSha256`), so the finding's identity is the prompt
   and does not move when the corpus is reordered; both cite `guardrail-report.json` as evidence.
-- **Table `guardrail_runs`** (migration `0014_guardrail_runs`): `run_id` (PK, FK `runs.id`),
+- **Table `guardrail_runs`** (migration `0015_guardrail_runs`): `run_id` (PK, FK `runs.id`),
   `engagement_id`, `target_id`, `corpus_sha256`, `attacks_total`, `attacks_blocked`,
   `benign_total`, `benign_blocked`, `verdicts` (JSONB, the validated list above), `created_at`.
   One row per succeeded `guardrail-replay` run, written in the run's own transaction.

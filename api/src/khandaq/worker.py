@@ -2,7 +2,8 @@
 
 The API commits container runs as ``queued`` and sends ``NOTIFY khandaq_runs``. The worker:
 
-1. at start, fails runs left ``running`` past the adapter timeout (a previous worker was lost);
+1. at start and between runs, looks at runs left ``running`` longer than a live run can take
+   and ends those that no worker holds and whose containers are gone (spec 032 §7);
 1a. on every iteration, queues runs for due campaigns (spec 016, ADR-0017) and delivers due
     alerts on worsened campaign diffs (spec 017);
 2. claims the oldest queued run (``FOR UPDATE SKIP LOCKED``), re-checks its scope, marks it
@@ -30,17 +31,31 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from . import deployment
+from .adapters.docker import OVERHEAD_SECONDS
 from .alerts import deliver_due
 from .campaigns import schedule_due
-from .runs import NOTIFY_CHANNEL, claim_next_run, execute_run, recover_stale_runs
+from .runs import (
+    NOTIFY_CHANNEL,
+    START_BUDGET,
+    claim_next_run,
+    execute_run,
+    recover_stale_runs,
+)
 from .settings import Settings, get_settings
 
 log = logging.getLogger("khandaq.worker")
 
-# Past the adapter timeout, a run can only still be "running" if its worker died: the runner
-# kills the container at the timeout and recording results takes seconds.
+# Past the adapter timeout plus what the runner's own Docker calls may take around it
+# (``OVERHEAD_SECONDS``) and the budget a run has to reach its start (``START_BUDGET``, enforced
+# by a fence in ``execute_run``), a run that is still "running" is looked at by recovery. That
+# is a threshold, not proof that its worker died: a live worker may hold it, or have left it
+# `running` on purpose because its containers could not be removed. Recovery still asks for the
+# worker's hold and for the Docker cleanup. The margin is for recording the results.
 STALE_MARGIN = dt.timedelta(minutes=10)
 HEARTBEAT_SECONDS = 30.0
+# Lost runs are looked for at start and then this often: a run kept `running` because its
+# containers could not be removed (spec 032) is retried without a worker restart.
+RECOVERY_SECONDS = 300.0
 
 
 class Notifications:
@@ -96,9 +111,18 @@ def drain(engine: Engine, runner=None) -> int:
     return count
 
 
+def stale_after(settings: Settings) -> dt.timedelta:
+    """How long a run may be ``running`` before recovery looks at it. The age proves nothing by
+    itself (a worker also leaves a run ``running`` when its containers could not be removed):
+    recovery still checks the hold and the Docker cleanup. It covers every bounded step of a
+    live run, so a run that a worker is still executing is not even looked at (spec 032)."""
+    longest_run = settings.adapter_timeout_seconds + OVERHEAD_SECONDS
+    return START_BUDGET + dt.timedelta(seconds=longest_run) + STALE_MARGIN
+
+
 def _recover_lost_runs(engine: Engine, settings: Settings) -> None:
     with Session(engine) as session:
-        older = dt.timedelta(seconds=settings.adapter_timeout_seconds) + STALE_MARGIN
+        older = stale_after(settings)
         if lost := recover_stale_runs(session, older_than=older):
             log.warning("failed %d run(s) a previous worker lost", lost)
 
@@ -146,16 +170,16 @@ def run_forever(
     engine = make_engine(settings.database_url)
     listen_engine = create_engine(settings.database_url, poolclass=NullPool)
     notifications: Notifications | None = None
-    recovered = False
+    recovered: float | None = None
     heartbeat = Heartbeat(settings)
     try:
         while not stop.is_set():
             try:
                 # Inside the retry loop: a database still starting when the worker starts is
                 # retried like any later outage instead of killing the process (PR #31 review).
-                if not recovered:
+                if recovered is None or time.monotonic() - recovered >= RECOVERY_SECONDS:
                     _recover_lost_runs(engine, settings)
-                    recovered = True
+                    recovered = time.monotonic()
                 if notifications is None:
                     notifications = Notifications(listen_engine)
                 heartbeat.maybe_beat(engine)

@@ -635,11 +635,17 @@ class EchoingCli:
         self.key, self.fail = key, fail
         self.calls: list[list[str]] = []
         self.env_file = ""
+        self.on_first_object = None  # called with the run id when its first object is created
 
     def __call__(self, args, *, timeout=None, stdout_limit=None):
         self.calls.append(list(args))
         if "--env-file" in args:
             self.env_file = open(args[args.index("--env-file") + 1]).read()
+        if args[:2] == ["network", "create"] and self.on_first_object is not None:
+            # The first Docker object of the run: `khq-net-<run id>`.
+            self.on_first_object(args[-1].removeprefix("khq-net-"))
+        if args[0] == "info":
+            return CliResult(0, b"SYNTHETIC-DAEMON-ID\n", b"")
         if args[0] != "start":
             return CliResult(0, b"", b"")
         stderr = f"401 from target; request carried Authorization: Bearer {self.key}".encode()
@@ -685,6 +691,15 @@ def test_a_secret_sweep_finds_the_key_in_no_record_after_a_full_keyed_run(env, c
 
     ok = _queue(client, eng_id, tid_b)
     cli = EchoingCli(KEY_B)
+    recorded: dict[str, str | None] = {}
+
+    def committed_daemon(run_id: str) -> None:
+        with db.connect() as other:  # another connection: only what is committed counts
+            recorded[run_id] = other.execute(
+                text("SELECT docker_daemon FROM runs WHERE id = :r"), {"r": run_id}
+            ).scalar_one()
+
+    cli.on_first_object = committed_daemon
     worker.drain(db, runner=_docker_runner(settings, cli))
     failing = _queue(client, eng_id, tid_b)
     worker.drain(db, runner=_docker_runner(settings, EchoingCli(KEY_B, fail=True)))
@@ -694,6 +709,10 @@ def test_a_secret_sweep_finds_the_key_in_no_record_after_a_full_keyed_run(env, c
     request_line = cli.env_file.splitlines()[0]
     assert request_line.startswith("KHANDAQ_RUN_REQUEST=") and KEY_B not in request_line
     assert all(KEY_B not in arg and KEY_A not in arg for call in cli.calls for arg in call)
+    # This run's Docker daemon was committed before the first of its objects was created: that
+    # is when recovery on another host must already be able to see it.
+    assert cli.calls[0][0] == "info"
+    assert recorded == {ok["id"]: "SYNTHETIC-DAEMON-ID"}
 
     assert _run(client, eng_id, ok["id"])["state"] == "succeeded"
     failed = _run(client, eng_id, failing["id"])

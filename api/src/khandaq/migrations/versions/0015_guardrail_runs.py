@@ -4,8 +4,8 @@ One row per succeeded run of the guardrail-regression harness: its corpus digest
 per-prompt verdicts and the counts the block and false-positive rates are derived from. The prompt
 text stays in ``runs.params``.
 
-Revision ID: 0014_guardrail_runs
-Revises: 0013_target_artefacts
+Revision ID: 0015_guardrail_runs
+Revises: 0014_run_docker_daemon
 Create Date: 2026-12-18
 """
 
@@ -15,8 +15,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0014_guardrail_runs"
-down_revision = "0013_target_artefacts"
+revision = "0015_guardrail_runs"
+down_revision = "0014_run_docker_daemon"
 branch_labels = None
 depends_on = None
 

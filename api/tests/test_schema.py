@@ -76,7 +76,7 @@ def test_version_reports_revision(engine) -> None:
     from khandaq.db import schema_revision
     from khandaq.settings import Settings
 
-    assert schema_revision(Settings(database_url=TEST_URL)) == "0014_guardrail_runs"
+    assert schema_revision(Settings(database_url=TEST_URL)) == "0015_guardrail_runs"
 
 
 def test_audit_log_is_append_only(engine) -> None:

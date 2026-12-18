@@ -25,6 +25,7 @@ def list_adapters(_user: User = Depends(current_user)) -> list[AdapterOut]:
             frameworks=m.frameworks,
             builtin=m.builtin,
             paces_requests=m.paces_requests,
+            forwarder_paced=m.forwarder_paced,
             accepts_credential=m.accepts_credential,
             offline=m.offline,
             inputs=list(m.inputs),
