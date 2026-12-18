@@ -684,7 +684,10 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       does the comparison (spec 042); an error is shown per target with the API's message; the
       panel has no control. Not done: the report section (next), a corpus entry in the console,
       an alert on `worsened`. Web only; no API change. Next in the sprint: the harness in the
-      exported report.
+      exported report. Review follow-up (PR #116): `adapters/guardrail-replay/Makefile`'s
+      `contract-test` target installs PyYAML too — `tests/test_contract.py` imports `yaml`, so
+      collection failed in a clean environment (`make contract-test` in a fresh venv: 32
+      passed).
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,
