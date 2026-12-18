@@ -691,11 +691,12 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       exported report. Review follow-up (PR #116): `adapters/guardrail-replay/Makefile`'s
       `contract-test` target installs PyYAML too — `tests/test_contract.py` imports `yaml`, so
       collection failed in a clean environment (`make contract-test` in a fresh venv: 32
-      passed). Second review follow-up (CodeRabbit): a `guardrail-replay` run already final in
-      the first runs response of a page load invalidates the `guardrail` query once, because the
-      history read may have raced the replay's end and no poll runs once no run is active; the
-      rest of the first-load gate is unchanged (ledger, findings, comparison not refetched on
-      mount) — `test` in `web/src/__tests__/runs.test.tsx`; spec 046 Behaviour 5 edited.
+      passed). Second review follow-up (CodeRabbit): the guardrail history query is keyed on the
+      engagement's final `guardrail-replay` runs (`finishedReplays`) and is enabled only once the
+      runs query (`useRuns`, shared with the runs panel) has answered, so a replay that finishes
+      always produces a history read that starts after it — also while an earlier read is still
+      in flight, where `invalidateQueries` hands back the same read (spec 046 §5). The runs panel
+      no longer invalidates `guardrail`; the ledger, findings and comparison refresh as before.
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,

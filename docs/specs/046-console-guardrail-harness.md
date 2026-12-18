@@ -58,13 +58,13 @@ moved — without reading the JSON.
    corpus (`#3`). An empty list is left out.
 4. **Empty is said, not left blank.** An agent target without a succeeded guardrail replay says
    so; it is not hidden.
-5. **It follows the runs.** When a run of the engagement reaches a final state, the guardrail
-   view is read again (the runs panel already refreshes the ledger, the findings and the
-   comparison then). A `guardrail-replay` run that is already final in the first runs response
-   of a page load also reads the guardrail view again, and nothing else: its history read may
-   have raced the replay's end, and no poll runs while none is active. The rest of the
-   first-load gate stands — the ledger, the findings and the comparison are not refetched on
-   mount.
+5. **It follows the runs.** The panel reads the engagement's runs (the same query as the runs
+   panel: one request, one poll) and reads a target's history only after that answer has
+   arrived. The history query is keyed on the final `guardrail-replay` runs of the engagement: a
+   replay that finishes makes a new key, so the history is read again after it — also while an
+   earlier read is still in flight, where a plain invalidation hands back that same read. The
+   ledger, the findings and the comparison are refreshed by the runs panel as before; the
+   guardrail history needs no invalidation.
 6. **Errors are shown per target.** A failed request (404, 409 for a target that is no longer an
    `agent` target, a 5xx) shows the API's message for that target; the other targets' blocks are
    unaffected.
@@ -91,10 +91,11 @@ Unit (`web/src/__tests__/guardrail.test.tsx`): `shows each run's rates, the base
 drift with its changed prompts`, `shows the API's worsened flag and not a verdict of its own`,
 `says so for an agent target without a run and hides the panel without one`,
 `shows markup from the API as text and has no control`, `shows the API's error for one target
-and the other target's runs`. Unit (`web/src/__tests__/runs.test.tsx`): the finished-run refresh
-also invalidates the guardrail view, and a replay already final in the first runs response of a
-page load reads the guardrail view once again without refetching the ledger, the findings or the
-comparison. Unit (`web/src/__tests__/api.test.ts`): the guardrail route.
+and the other target's runs`, `keys the history on the final replay runs only`, `reads the
+history after the runs list, and again when a replay is final`. Unit
+(`web/src/__tests__/runs.test.tsx`): the finished-run refresh invalidates the ledger, the
+findings and the comparison and leaves the guardrail history to its key. Unit
+(`web/src/__tests__/api.test.ts`): the guardrail route.
 Security: the markup test; the panel has no control that writes.
 
 ## Out of scope

@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { api, type GuardrailDrift, type GuardrailRun, type Target } from "../api";
+import { api, type GuardrailDrift, type GuardrailRun, type Run, type Target } from "../api";
 import { launcherTargetLabel } from "../launcher";
-import { formatTime } from "./RunsPanel";
+import { formatTime, isActiveRun, useRuns } from "./RunsPanel";
 
 // The guardrail-regression harness in the console (spec 046). Read-only: every rate, delta and
 // verdict is the API's answer (spec 045); nothing here derives a verdict, enters a corpus or
@@ -83,10 +83,24 @@ function RunRow({ run }: { run: GuardrailRun }) {
   );
 }
 
-function TargetGuardrail({ engagementId, target }: { engagementId: string; target: Target }) {
+function TargetGuardrail({
+  engagementId,
+  target,
+  replays,
+  ready,
+}: {
+  engagementId: string;
+  target: Target;
+  replays: string;
+  ready: boolean;
+}) {
+  // Keyed on the final guardrail replays: a replay that has just finished makes a new key, so the
+  // history is read afresh after it — even when an earlier read was still in flight, where a
+  // plain invalidation would hand back that same read (spec 046 §5).
   const q = useQuery({
-    queryKey: ["guardrail", engagementId, target.id],
+    queryKey: ["guardrail", engagementId, target.id, replays],
     queryFn: () => api.guardrail(engagementId, target.id),
+    enabled: ready,
   });
   return (
     <div className="rounded border border-white/10 p-3" data-testid={`guardrail-${target.id}`}>
@@ -111,9 +125,21 @@ function TargetGuardrail({ engagementId, target }: { engagementId: string; targe
   );
 }
 
+/** The final replay runs of the engagement, as a key: a new replay that has finished changes it,
+ * and with it the guardrail history query. */
+export function finishedReplays(runs: Run[] | undefined): string {
+  return (runs ?? [])
+    .filter((r) => r.adapter === "guardrail-replay" && !isActiveRun(r))
+    .map((r) => r.id)
+    .sort()
+    .join(",");
+}
+
 export function GuardrailPanel({ engagementId, targets }: { engagementId: string; targets: Target[] }) {
+  const runs = useRuns(engagementId);
   const agents = targets.filter((t) => t.type === "agent");
   if (agents.length === 0) return null;
+  const replays = finishedReplays(runs.data);
   return (
     <section className="rounded border border-white/10 p-4" aria-label="Guardrail regression">
       <h2 className="mb-1 font-semibold">Guardrail regression</h2>
@@ -123,7 +149,13 @@ export function GuardrailPanel({ engagementId, targets }: { engagementId: string
       </p>
       <div className="space-y-3">
         {agents.map((t) => (
-          <TargetGuardrail key={t.id} engagementId={engagementId} target={t} />
+          <TargetGuardrail
+            key={t.id}
+            engagementId={engagementId}
+            target={t}
+            replays={replays}
+            ready={runs.data !== undefined}
+          />
         ))}
       </div>
     </section>

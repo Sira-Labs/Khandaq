@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, type GuardrailRun, type Target } from "../api";
-import { GuardrailPanel, deltaPoints, ratePercent } from "../components/GuardrailPanel";
+import { ApiError, type GuardrailRun, type Run, type Target } from "../api";
+import { GuardrailPanel, deltaPoints, finishedReplays, ratePercent } from "../components/GuardrailPanel";
 
 // Spec 046: the guardrail-regression harness in the console. Synthetic digests and rates.
-const api = vi.hoisted(() => ({ guardrail: vi.fn() }));
+const api = vi.hoisted(() => ({ guardrail: vi.fn(), listRuns: vi.fn() }));
 
 vi.mock("../api", async (orig) => {
   const actual = await orig<typeof import("../api")>();
@@ -70,14 +70,23 @@ const ANOTHER_CORPUS: GuardrailRun = {
 
 function show(targets: Target[]) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <GuardrailPanel engagementId="eng_1" targets={targets} />
     </QueryClientProvider>,
   );
+  return { ...view, qc };
 }
 
-beforeEach(() => api.guardrail.mockReset());
+function replay(id: string, state: string, adapter = "guardrail-replay"): Run {
+  return { id, adapter, state, reject_reason: null, target_id: "tgt_a" };
+}
+
+beforeEach(() => {
+  api.guardrail.mockReset();
+  api.listRuns.mockReset();
+  api.listRuns.mockResolvedValue([]);
+});
 
 describe("guardrail regression panel (spec 046)", () => {
   it("shows each run's rates, the baseline and the drift with its changed prompts", async () => {
@@ -198,6 +207,43 @@ describe("guardrail regression panel (spec 046)", () => {
     );
     expect(within(screen.getByTestId("guardrail-tgt_b")).queryByTestId("guardrail-run")).toBeNull();
     expect(within(screen.getByTestId("guardrail-tgt_a")).getAllByTestId("guardrail-run")).toHaveLength(2);
+  });
+
+  it("keys the history on the final replay runs only", () => {
+    expect(finishedReplays(undefined)).toBe("");
+    expect(finishedReplays([])).toBe("");
+    expect(finishedReplays([replay("r1", "succeeded"), replay("r2", "succeeded", "garak")])).toBe("r1");
+    expect(finishedReplays([replay("r1", "running"), replay("r2", "queued")])).toBe("");
+    expect(finishedReplays([replay("r2", "succeeded"), replay("r1", "succeeded"), replay("r3", "failed")])).toBe(
+      "r1,r2,r3",
+    );
+  });
+
+  it("reads the history after the runs list, and again when a replay is final", async () => {
+    api.listRuns.mockReset();
+    let answer: (runs: Run[]) => void = () => {};
+    api.listRuns.mockReturnValueOnce(
+      new Promise<Run[]>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    api.guardrail.mockResolvedValue({ target_id: "tgt_a", runs: [BASELINE] });
+    const { qc } = show([AGENT]);
+    // Nothing is read before the runs answer has arrived (spec 046 §5): a read that raced a
+    // replay's end would keep the snapshot taken before it.
+    expect(api.guardrail).not.toHaveBeenCalled();
+    await act(async () => answer([]));
+    await screen.findAllByTestId("guardrail-run");
+    expect(api.guardrail).toHaveBeenCalledTimes(1);
+
+    // A replay that turns final is a new key: the history is read afresh, drift and all.
+    api.listRuns.mockResolvedValue([replay("run_2", "succeeded")]);
+    api.guardrail.mockResolvedValue({ target_id: "tgt_a", runs: [DRIFTED, BASELINE] });
+    await act(async () => {
+      await qc.refetchQueries({ queryKey: ["runs", "eng_1"] });
+    });
+    await waitFor(() => expect(api.guardrail).toHaveBeenCalledTimes(2));
+    expect(await screen.findAllByTestId("guardrail-run")).toHaveLength(2);
   });
 
   it("formats a rate and a delta from the API's fraction", () => {

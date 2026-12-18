@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Run } from "../api";
@@ -94,8 +94,8 @@ describe("Runs panel (spec 015)", () => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["findings", "eng_1"] });
       // The scanner comparison is taken from the runs' findings (spec 042).
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["consensus", "eng_1"] });
-      // The guardrail view is taken from the finished run's row (spec 046).
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["guardrail", "eng_1"] });
+      // The guardrail history keys itself on the final replays (spec 046): no invalidation here.
+      expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["guardrail", "eng_1"] });
 
       // Nothing can change any more: no further requests, however long the page stays open.
       await act(async () => {
@@ -134,38 +134,12 @@ describe("Runs panel (spec 015)", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["findings", "eng_1"] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["consensus", "eng_1"] });
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["guardrail", "eng_1"] });
-
     // The same list again changes nothing.
     invalidate.mockClear();
     await act(async () => {
       await qc.refetchQueries({ queryKey: ["runs", "eng_1"] });
     });
     expect(invalidate).not.toHaveBeenCalled();
-  });
-
-  it("refreshes the guardrail history when a replay is already final in the first runs response", async () => {
-    const { api } = await import("../api");
-    const listRuns = vi.mocked(api.listRuns);
-    listRuns.mockReset();
-    const done = { ...base, state: "succeeded", started_at: "2026-10-03T10:00:00Z", ended_at: "2026-10-03T10:00:09Z" };
-    listRuns.mockResolvedValueOnce([done, { ...done, id: "run_g", adapter: "guardrail-replay" }]);
-    const { RunsPanel } = await import("../components/RunsPanel");
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const invalidate = vi.spyOn(qc, "invalidateQueries");
-    render(
-      <QueryClientProvider client={qc}>
-        <RunsPanel engagementId="eng_1" />
-      </QueryClientProvider>,
-    );
-    expect(await screen.findAllByTestId("run-row")).toHaveLength(2);
-    // The history read may have raced the replay's end: it is asked again once the runs are in.
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["guardrail", "eng_1"] }));
-    // The rest of the first-load gate stays: nothing else is refetched on mount.
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["ledger", "eng_1"] });
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["findings", "eng_1"] });
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["consensus", "eng_1"] });
-    expect(listRuns).toHaveBeenCalledTimes(1);
   });
 
   it("formats durations and leaves unfinished runs without one", async () => {
