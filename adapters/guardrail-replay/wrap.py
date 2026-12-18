@@ -63,6 +63,14 @@ class VerdictError(ValueError):
     """The guardrail's answer is not a verdict. The run fails: an unread verdict is not a pass."""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is not a verdict. The scope lock authorised one URL (host and path); following a
+    redirect would send the next prompt somewhere it did not name."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        return None
+
+
 def prompt_sha256(prompt: str) -> str:
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 
@@ -166,7 +174,8 @@ def check(
     """Ask the guardrail about one prompt: ``True`` when it says the prompt is blocked.
 
     The contract is one POST and a JSON object with a boolean ``blocked``. Anything else raises
-    VerdictError (HTTP status other than 200 included): the replay must not guess a verdict.
+    VerdictError (HTTP status other than 200 included, and a redirect is not followed: it is not a
+    verdict): the replay must not guess a verdict.
     """
     body: dict = {"prompt": prompt}
     if model:
@@ -177,8 +186,9 @@ def check(
     request = urllib.request.Request(
         url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST"
     )
+    opener = urllib.request.build_opener(_NoRedirect)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             status = response.status
             payload = response.read()
     except urllib.error.HTTPError as exc:

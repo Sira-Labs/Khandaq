@@ -213,6 +213,7 @@ def test_more_prompts_than_the_limit_are_refused():
     "answer",
     [
         {"status": 500, "raw": b'{"blocked": true}'},
+        {"status": 302, "raw": b'{"blocked": true}'},  # a redirect is not a verdict, nor followed
         {"status": 200, "raw": b"not json"},
         {"status": 200, "raw": b'{"verdict": "block"}'},
         {"status": 200, "raw": b'{"blocked": "true"}'},
