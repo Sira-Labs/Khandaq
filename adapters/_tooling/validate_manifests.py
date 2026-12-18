@@ -52,6 +52,8 @@ def validate_manifest(data: dict) -> list[str]:
         problems.append("an offline adapter is handed at least the model (inputs)")
     if inputs and not data.get("offline"):
         problems.append("only an offline adapter is handed stored contents (inputs)")
+    if data.get("corpus") and (data.get("builtin") or data.get("offline")):
+        problems.append("a corpus adapter is a container adapter that reaches its target (corpus)")
     return problems
 
 
