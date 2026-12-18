@@ -18,6 +18,7 @@ from .routers import (
     alerts,
     artefacts,
     auth,
+    bom,
     campaigns,
     credentials,
     deployment,
@@ -70,6 +71,7 @@ def create_app() -> FastAPI:
     app.include_router(evidence.router)
     app.include_router(runs.router)
     app.include_router(reports.router)
+    app.include_router(bom.router)
     app.include_router(campaigns.router)
     app.include_router(alerts.router)
     app.include_router(adapters.router)
