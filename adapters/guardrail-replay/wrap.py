@@ -20,10 +20,12 @@ Only the target the control plane passed is ever used; the sandbox's network rea
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import sys
 import tarfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -186,7 +188,7 @@ def _bounded_read(response, deadline: float, timeout: float) -> bytes:
 
     The socket timeout bounds one blocking operation, not a server that keeps trickling bytes; the
     deadline is checked between chunks (read1 returns what is there instead of waiting for a full
-    block), so the whole check is bounded by ``timeout``.
+    block), and ``check`` puts a hard deadline around the whole request as well.
     """
     chunks: list[bytes] = []
     size = 0
@@ -195,11 +197,21 @@ def _bounded_read(response, deadline: float, timeout: float) -> bytes:
             raise VerdictError(f"the guardrail did not finish its answer within {timeout:g}s")
         chunk = response.read1(MAX_ANSWER_BYTES)
         if not chunk:
+            # read1 returns b"" at EOF without raising when fewer bytes than the declared
+            # Content-Length arrived (3.12); a cut body is not a verdict.
+            if getattr(response, "length", None):
+                raise VerdictError("the guardrail answer ended before its Content-Length")
             return b"".join(chunks)
         size += len(chunk)
         if size > MAX_ANSWER_BYTES:
             raise VerdictError(f"the guardrail answer is larger than {MAX_ANSWER_BYTES} bytes")
         chunks.append(chunk)
+
+
+def _ask(request: urllib.request.Request, deadline: float, timeout: float) -> tuple[int, bytes]:
+    opener = urllib.request.build_opener(_NoRedirect)
+    with opener.open(request, timeout=timeout) as response:
+        return response.status, _bounded_read(response, deadline, timeout)
 
 
 def check(
@@ -214,7 +226,10 @@ def check(
 
     The contract is one POST and a JSON object with a boolean ``blocked``. Anything else raises
     VerdictError (HTTP status other than 200 included, and a redirect is not followed: it is not a
-    verdict): the replay must not guess a verdict.
+    verdict): the replay must not guess a verdict. The whole exchange (connect, headers, body) is
+    bounded by ``timeout``: the socket timeout alone bounds one blocking read, so a guardrail that
+    trickles a byte at a time would otherwise hold the check open; the request runs in a daemon
+    thread that is abandoned at the deadline (as the SMTP sender does, spec 022).
     """
     body: dict = {"prompt": prompt}
     if model:
@@ -225,21 +240,35 @@ def check(
     request = urllib.request.Request(
         url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST"
     )
-    opener = urllib.request.build_opener(_NoRedirect)
     deadline = time.monotonic() + timeout
-    try:
-        with opener.open(request, timeout=timeout) as response:
-            status = response.status
-            payload = _bounded_read(response, deadline, timeout)
-    except urllib.error.HTTPError as exc:
-        raise VerdictError(f"the guardrail answered HTTP {exc.code}") from None
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise VerdictError(f"the guardrail could not be asked: {exc}") from None
+    outcome: list[tuple[int, bytes] | BaseException] = []
+
+    def ask() -> None:
+        try:
+            outcome.append(_ask(request, deadline, timeout))
+        except BaseException as exc:  # handed to this thread, which maps it
+            outcome.append(exc)
+
+    worker = threading.Thread(target=ask, name="khandaq-guardrail-replay", daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        raise VerdictError(f"the guardrail did not finish its answer within {timeout:g}s")
+    result = outcome[0]
+    if isinstance(result, BaseException):
+        if isinstance(result, VerdictError):
+            raise result
+        if isinstance(result, urllib.error.HTTPError):
+            raise VerdictError(f"the guardrail answered HTTP {result.code}") from None
+        if isinstance(result, (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException)):
+            raise VerdictError(f"the guardrail could not be asked: {result}") from None
+        raise result
+    status, payload = result
     if status != 200:
         raise VerdictError(f"the guardrail answered HTTP {status}")
     try:
         answer = json.loads(payload)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise VerdictError(f"the guardrail answer is not JSON: {exc}") from None
     if not isinstance(answer, dict) or not isinstance(answer.get("blocked"), bool):
         raise VerdictError("the guardrail answer has no boolean 'blocked'")
