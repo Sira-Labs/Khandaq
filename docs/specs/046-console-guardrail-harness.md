@@ -60,7 +60,11 @@ moved — without reading the JSON.
    so; it is not hidden.
 5. **It follows the runs.** When a run of the engagement reaches a final state, the guardrail
    view is read again (the runs panel already refreshes the ledger, the findings and the
-   comparison then).
+   comparison then). A `guardrail-replay` run that is already final in the first runs response
+   of a page load also reads the guardrail view again, and nothing else: its history read may
+   have raced the replay's end, and no poll runs while none is active. The rest of the
+   first-load gate stands — the ledger, the findings and the comparison are not refetched on
+   mount.
 6. **Errors are shown per target.** A failed request (404, 409 for a target that is no longer an
    `agent` target, a 5xx) shows the API's message for that target; the other targets' blocks are
    unaffected.
@@ -88,7 +92,9 @@ drift with its changed prompts`, `shows the API's worsened flag and not a verdic
 `says so for an agent target without a run and hides the panel without one`,
 `shows markup from the API as text and has no control`, `shows the API's error for one target
 and the other target's runs`. Unit (`web/src/__tests__/runs.test.tsx`): the finished-run refresh
-also invalidates the guardrail view. Unit (`web/src/__tests__/api.test.ts`): the guardrail route.
+also invalidates the guardrail view, and a replay already final in the first runs response of a
+page load reads the guardrail view once again without refetching the ledger, the findings or the
+comparison. Unit (`web/src/__tests__/api.test.ts`): the guardrail route.
 Security: the markup test; the panel has no control that writes.
 
 ## Out of scope

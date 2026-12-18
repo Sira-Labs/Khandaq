@@ -45,14 +45,21 @@ export function RunsPanel({ engagementId }: { engagementId: string }) {
   // A run reaching a final state sealed evidence and stored findings: refresh what shows them.
   // The gate is "a final run this panel has not yet seen as final", not "an active run left the
   // active set": a quick run can be final in the first response after its creation. The first
-  // load of an engagement only records what is already final, so mounting refetches nothing.
+  // load of an engagement only records what is already final, so mounting refetches nothing —
+  // except the guardrail history when a replay is already final in that first response: its
+  // read may have raced the replay's end and nothing would refetch it once no run is active.
   const settled = useRef<{ engagementId: string; ids: Set<string> } | null>(null);
   useEffect(() => {
     if (!runs.data) return;
     const final = new Set(runs.data.filter((r) => !ACTIVE.has(r.state)).map((r) => r.id));
     const before = settled.current?.engagementId === engagementId ? settled.current.ids : null;
     settled.current = { engagementId, ids: final };
-    if (before === null) return;
+    if (before === null) {
+      if (runs.data.some((r) => r.adapter === "guardrail-replay" && final.has(r.id))) {
+        qc.invalidateQueries({ queryKey: ["guardrail", engagementId] }); // spec 046
+      }
+      return;
+    }
     if ([...final].some((id) => !before.has(id))) {
       qc.invalidateQueries({ queryKey: ["ledger", engagementId] });
       qc.invalidateQueries({ queryKey: ["findings", engagementId] });
