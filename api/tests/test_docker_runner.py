@@ -17,11 +17,15 @@ import tarfile
 import pytest
 
 from khandaq.adapters.docker import (
+    OVERHEAD_SECONDS,
+    RESOLVE_SECONDS,
     CliResult,
     DockerRunner,
+    LeftoversError,
     RunnerError,
     check_address,
     read_output,
+    remove_run_leftovers,
 )
 from khandaq.adapters.manifest import AdapterManifest
 from khandaq.settings import Settings
@@ -99,11 +103,11 @@ class FakeCli:
         return next(c for c in self.calls if c[: len(prefix)] == list(prefix))
 
     def cleaned_up(self) -> bool:
-        return ["rm", "--force", "khq-run-run_abc", "khq-fwd-run_abc"] in self.calls and [
-            "network",
-            "rm",
-            "khq-net-run_abc",
-        ] in self.calls
+        return self.calls[-3:] == [
+            ["rm", "--force", "khq-run-run_abc"],
+            ["rm", "--force", "khq-fwd-run_abc"],
+            ["network", "rm", "khq-net-run_abc"],
+        ]
 
 
 def _runner(cli: FakeCli, addresses: list[str] | None = None) -> DockerRunner:
@@ -127,7 +131,8 @@ def test_the_sandbox_is_built_in_order_and_torn_down():
         ["network", "connect"],
         ["create", "--name"],
         ["start", "--attach"],
-        ["rm", "--force"],
+        ["rm", "--force"],  # the adapter
+        ["rm", "--force"],  # the forwarder
         ["network", "rm"],
     ]
     assert "--internal" in cli.find("network", "create")  # no route out of the run network
@@ -412,7 +417,7 @@ def test_stderr_and_error_text_are_redacted_before_they_are_recorded():
     assert "[REDACTED:target-credential]" in str(exc.value) and KEY not in str(exc.value)
 
 
-def test_a_setup_error_is_redacted_before_it_is_cut_and_cleanup_logs_are_redacted(caplog):
+def _leaky(rm_fails: bool) -> FakeCli:
     # The key straddles the 2000-character cut of a daemon error.
     daemon = ("x" * 50 + KEY + "y" * (2000 - len(KEY) // 2)).encode()
 
@@ -420,17 +425,447 @@ def test_a_setup_error_is_redacted_before_it_is_cut_and_cleanup_logs_are_redacte
         def __call__(self, args, *, timeout=None, stdout_limit=None):
             if args[0] == "create":
                 return CliResult(1, b"", daemon)
-            if args[0] == "rm":
+            if args[0] == "rm" and rm_fails:
                 return CliResult(1, b"", f"cannot remove: env {KEY}".encode())
             return super().__call__(args, timeout=timeout, stdout_limit=stdout_limit)
 
+    return Leaky(CliResult(0, GOOD_OUTPUT, b""))
+
+
+def test_a_setup_error_is_redacted_before_it_is_cut(caplog):
     with caplog.at_level("DEBUG"), pytest.raises(RunnerError) as exc:
-        _keyed_runner(Leaky(CliResult(0, GOOD_OUTPUT, b""))).run(_request(), credential=KEY)
+        _keyed_runner(_leaky(rm_fails=False)).run(_request(), credential=KEY)
     message = str(exc.value)
+    assert "could not create the adapter" in message
     assert KEY not in message and KEY[len(KEY) // 2 :] not in message
+    assert KEY not in caplog.text
+
+
+def test_a_failed_removal_is_reported_as_leftovers_and_its_logs_are_redacted(caplog):
+    with caplog.at_level("DEBUG"), pytest.raises(LeftoversError) as exc:
+        _keyed_runner(_leaky(rm_fails=True)).run(_request(), credential=KEY)
+    # The setup error, which held the key, is not carried along.
+    assert KEY not in str(exc.value) and exc.value.__cause__ is None
     assert KEY not in caplog.text and "[REDACTED:target-credential]" in caplog.text
     # A container that could not be removed still holds the key: that is an error, not a warning.
-    assert any(r.levelname == "ERROR" and "cleanup" in r.message for r in caplog.records)
+    assert any(r.levelname == "ERROR" and "removing" in r.message for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        RunnerError("adapter did not finish within 600s"),  # a timeout: the adapter may live on
+        CliResult(3, b"", b"garak: connection refused"),
+        CliResult(0, GOOD_OUTPUT, b""),  # even a run that went well
+    ],
+)
+@pytest.mark.parametrize("stuck", ["khq-run-run_abc", "khq-fwd-run_abc", "khq-net-run_abc"])
+def test_a_run_whose_containers_cannot_be_removed_ends_in_leftovers(start, stuck):
+    """Whatever the run's own outcome: while something of it is left, its forwarder may still
+    relay, and the caller must not record the run as ended (spec 032)."""
+
+    removal = {
+        "khq-run-run_abc": ["rm", "--force", "khq-run-run_abc"],
+        "khq-fwd-run_abc": ["rm", "--force", "khq-fwd-run_abc"],
+        "khq-net-run_abc": ["network", "rm", "khq-net-run_abc"],
+    }[stuck]
+
+    class Stuck(FakeCli):
+        def __call__(self, args, *, timeout=None, stdout_limit=None):
+            # Only the removal fails: `network create` and `network connect` end in the same
+            # names, and failing those would end the run before the scripted outcome.
+            if list(args) == removal:
+                self.calls.append(list(args))
+                return CliResult(1, b"", b"permission denied")
+            return super().__call__(args, timeout=timeout, stdout_limit=stdout_limit)
+
+    cli = Stuck(start)
+    with pytest.raises(LeftoversError, match="could not be removed"):
+        _runner(cli).run(_request())
+    assert cli.cleaned_up()  # all three removals were still tried
+    started = cli.calls.index(["start", "--attach", "khq-run-run_abc"])
+    assert started == len(cli.calls) - 4  # the adapter ran, and only then the removals
+
+
+def test_the_time_a_run_takes_outside_its_adapter_is_what_recovery_allows_for():
+    """Stale-run recovery adds OVERHEAD_SECONDS to the adapter timeout. If a Docker call is added
+    or its limit raised without that constant, recovery could take a live run for a lost one and
+    remove its containers."""
+
+    class Timed(FakeCli):
+        def __init__(self) -> None:
+            super().__init__(CliResult(0, GOOD_OUTPUT, b""))
+            self.limits: list[tuple[str, float]] = []
+
+        def __call__(self, args, *, timeout=None, stdout_limit=None):
+            self.limits.append((args[0], timeout))
+            return super().__call__(args, timeout=timeout, stdout_limit=stdout_limit)
+
+    cli = Timed()
+    runner = _runner(cli)
+    runner.run(_request())
+    assert all(limit is not None for _, limit in cli.limits)  # nothing may wait for ever
+    around = sum(limit for what, limit in cli.limits if what != "start")
+    assert around + RESOLVE_SECONDS == OVERHEAD_SECONDS == 690
+    assert runner.resolve_seconds == RESOLVE_SECONDS
+    assert dict(cli.limits)["start"] == runner.settings.adapter_timeout_seconds
+
+
+def test_a_resolver_that_does_not_answer_fails_the_run_before_anything_starts():
+    """``getaddrinfo`` has no deadline of its own. A run that hung there would outlive the
+    cutoff recovery works with, and start its containers after it was recorded as failed."""
+    import threading
+
+    release = threading.Event()
+
+    def hangs(host: str, port: int) -> list[str]:
+        release.wait(10)
+        return ["203.0.113.7"]
+
+    cli = FakeCli(CliResult(0, GOOD_OUTPUT, b""))
+    runner = DockerRunner(MANIFEST, SETTINGS, cli=cli, resolver=hangs)
+    runner.resolve_seconds = 0.05
+    try:
+        with pytest.raises(RunnerError, match="took longer than"):
+            runner.run(_request())
+    finally:
+        release.set()
+    assert cli.calls == []  # no network, no forwarder, no adapter
+
+
+def test_lookups_that_never_return_are_bounded():
+    """Each timed-out lookup keeps its thread until the resolver comes back. Beyond the bound a
+    run fails without starting another, and a returned lookup frees its place."""
+    import threading
+
+    from khandaq.adapters import docker
+
+    def lookups_ended() -> None:
+        for thread in threading.enumerate():
+            if thread.name == "khq-resolve":
+                thread.join(5)
+
+    lookups_ended()  # an earlier test's lookup may still be on its way out
+    release, asked = threading.Event(), []
+
+    def entered(count: int) -> bool:
+        """Whether ``count`` lookups have reached the resolver, within a deadline: a lookup
+        holds its place before its thread gets as far as the resolver."""
+        import time
+
+        deadline = time.monotonic() + 5
+        while len(asked) < count and time.monotonic() < deadline:
+            time.sleep(0.005)
+        return len(asked) == count
+
+    def hangs(host: str, port: int) -> list[str]:
+        asked.append(host)
+        release.wait(10)
+        return ["203.0.113.7"]
+
+    cli = FakeCli(CliResult(0, GOOD_OUTPUT, b""))
+    runner = DockerRunner(MANIFEST, SETTINGS, cli=cli, resolver=hangs)
+    runner.resolve_seconds = 0.02
+    try:
+        for _ in range(docker.RESOLVER_SLOTS):
+            with pytest.raises(RunnerError, match="took longer than"):
+                runner.run(_request())
+        assert entered(docker.RESOLVER_SLOTS)
+        with pytest.raises(RunnerError, match="have not returned"):
+            runner.run(_request())
+        assert len(asked) == docker.RESOLVER_SLOTS  # the refused one asked no resolver
+    finally:
+        release.set()
+    lookups_ended()
+    # Every place is free again, not just one: a second full group gets in, and one more does not.
+    release, before = threading.Event(), len(asked)
+    try:
+        for _ in range(docker.RESOLVER_SLOTS):
+            with pytest.raises(RunnerError, match="took longer than"):
+                runner.run(_request())
+        assert entered(before + docker.RESOLVER_SLOTS)
+        with pytest.raises(RunnerError, match="have not returned"):
+            runner.run(_request())
+        assert len(asked) - before == docker.RESOLVER_SLOTS
+    finally:
+        release.set()
+    lookups_ended()
+    runner.resolver = lambda host, port: ["203.0.113.7"]
+    runner.resolve_seconds = 5
+    runner.run(_request())
+    assert cli.calls != []
+
+
+def test_a_resolver_error_still_reaches_the_caller():
+    def fails(host: str, port: int) -> list[str]:
+        raise RunnerError("cannot resolve target host 'gw.acme.test': no such name")
+
+    cli = FakeCli(CliResult(0, GOOD_OUTPUT, b""))
+    runner = DockerRunner(MANIFEST, SETTINGS, cli=cli, resolver=fails)
+    with pytest.raises(RunnerError, match="no such name"):
+        runner.run(_request())
+    assert cli.calls == []
+
+
+@pytest.mark.parametrize("rm_fails", [True, False])
+def test_the_containers_are_removed_even_if_the_env_file_cannot_be_deleted(monkeypatch, rm_fails):
+    """After a timeout the adapter may live on. A failure to delete the env file must not skip
+    the removal, nor hide that the removal failed."""
+    from khandaq.adapters import docker
+
+    class Cli(FakeCli):
+        def __call__(self, args, *, timeout=None, stdout_limit=None):
+            if args[0] == "rm" and rm_fails:
+                self.calls.append(list(args))
+                return CliResult(1, b"", b"permission denied")
+            return super().__call__(args, timeout=timeout, stdout_limit=stdout_limit)
+
+    real_unlink = os.unlink
+
+    def unlink(path):
+        if "khq-env-" not in os.path.basename(path):
+            return real_unlink(path)  # only the runner's env file: `tempfile` unlinks its probes
+        real_unlink(path)  # the file does go; the call still reports an error
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(docker.os, "unlink", unlink)
+    cli = Cli(RunnerError("adapter did not finish within 600s"))
+    with pytest.raises(LeftoversError if rm_fails else OSError):
+        _runner(cli).run(_request())
+    assert cli.cleaned_up()  # all three removals were tried
+
+
+def test_a_run_that_never_reached_docker_leaves_nothing_to_remove(monkeypatch):
+    """The env file could not be written, so no command of the run was handed to Docker. Even
+    with a daemon that cannot remove anything, that is an ordinary failure: nothing of the run
+    can be there, and the engagement's next paced run must not be held back for it."""
+    from khandaq.adapters import docker
+
+    class Cli(FakeCli):
+        def __call__(self, args, *, timeout=None, stdout_limit=None):
+            self.calls.append(list(args))
+            return CliResult(1, b"", b"cannot connect to the Docker daemon")
+
+    def no_space(fd, mode):
+        os.close(fd)
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(docker.os, "fdopen", no_space)
+    cli = Cli(CliResult(0, GOOD_OUTPUT, b""))
+    with pytest.raises(OSError, match="no space left"):
+        _runner(cli).run(_request())
+    assert cli.calls == []  # nothing was started, so nothing is asked of the daemon
+
+
+# --- pacing (spec 032) ----------------------------------------------------------------------------
+
+PACED = dataclasses.replace(MANIFEST, forwarder_paced=True)
+
+
+def _paced_request(rate: object) -> dict:
+    request = _request()
+    request["params"] = {"rate_per_minute": rate}
+    return request
+
+
+def _forwarder(manifest: AdapterManifest, request: dict) -> list[str]:
+    cli = FakeCli(CliResult(0, GOOD_OUTPUT, b""))
+    DockerRunner(manifest, SETTINGS, cli=cli, resolver=lambda host, port: ["203.0.113.7"]).run(
+        request
+    )
+    return cli.find("run", "--detach")
+
+
+@pytest.mark.parametrize(("rate", "flag"), [(60, "60.0"), (0.5, "0.5")])
+def test_forwarder_is_paced_for_a_paced_adapter(rate, flag):
+    fwd = _forwarder(PACED, _paced_request(rate))
+    assert _value(fwd, "--pace-per-minute") == flag
+    assert fwd[fwd.index("--connect") + 1] == "203.0.113.7:443"  # still the one checked address
+
+
+def test_forwarder_is_not_paced_without_a_rate_or_flag():
+    assert "--pace-per-minute" not in _forwarder(PACED, _request())
+    assert "--pace-per-minute" not in _forwarder(MANIFEST, _paced_request(60))
+
+
+@pytest.mark.parametrize(
+    "rate",
+    [0, -1, "60", True, float("inf"), 10**400, 10**5000, 60001, [60]],
+    # Named: an integer of 5000 digits cannot even be turned into text for a test id.
+    ids=["zero", "negative", "text", "bool", "inf", "1e400", "1e5000", "above-max", "list"],
+)
+def test_unusable_pace_refuses_the_run(rate):
+    cli = FakeCli(CliResult(0, GOOD_OUTPUT, b""))
+    runner = DockerRunner(PACED, SETTINGS, cli=cli, resolver=lambda host, port: ["203.0.113.7"])
+    with pytest.raises(RunnerError, match="cannot be paced"):
+        runner.run(_paced_request(rate))
+    assert cli.calls == []  # nothing started, and nothing fell back to an unpaced forwarder
+
+
+# --- leftovers of a lost run (spec 032) -----------------------------------------------------------
+
+
+class ScriptedCli:
+    """Answers each removal by the name of the object it removes."""
+
+    def __init__(self, **answers: CliResult | Exception) -> None:
+        self.answers = answers
+        self.calls: list[list[str]] = []
+
+    def __call__(self, args, *, timeout=None, stdout_limit=None):
+        self.calls.append(list(args))
+        answer = self.answers.get(args[-1].split("-")[1], OK)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+OK = CliResult(0, b"", b"")
+ABSENT_CONTAINER = CliResult(
+    1, b"", b"Error response from daemon: No such container: khq-run-run_abc"
+)
+ABSENT_FORWARDER = CliResult(
+    1, b"", b"Error response from daemon: No such container: khq-fwd-run_abc"
+)
+ABSENT_NETWORK = CliResult(1, b"", b"Error response from daemon: network khq-net-run_abc not found")
+REMOVALS = [
+    ["rm", "--force", "khq-run-run_abc"],
+    ["rm", "--force", "khq-fwd-run_abc"],
+    ["network", "rm", "khq-net-run_abc"],
+]
+
+
+def test_a_setup_command_that_did_not_return_leaves_the_run_unsettled():
+    """Starting the forwarder is cut off at its time limit. The CLI was killed; the daemon may
+    still create the container. A removal right after finds nothing, and that is no proof: the
+    run is reported as having leftovers (it stays `running`) and recovery removes what is there
+    later. A command that returned an error is different: what it did not create is not there."""
+
+    def absent(name: str) -> CliResult:
+        kind = "network {} not found" if name.startswith("khq-net") else "No such container: {}"
+        return CliResult(1, b"", ("Error response from daemon: " + kind.format(name)).encode())
+
+    class CutOff(FakeCli):
+        def __call__(self, args, *, timeout=None, stdout_limit=None):
+            self.calls.append(list(args))
+            if args[0] == "run":
+                raise RunnerError("adapter did not finish within 120s")
+            if args[0] == "rm" or args[:2] == ["network", "rm"]:
+                return absent(args[-1])  # nothing there (yet)
+            return CliResult(0, b"", b"")
+
+    cli = CutOff(CliResult(0, GOOD_OUTPUT, b""))
+    with pytest.raises(LeftoversError, match="did not return in time"):
+        _runner(cli).run(_request())
+    assert ["rm", "--force", "khq-fwd-run_abc"] in cli.calls  # the removal was still tried
+
+    # An error on the way out (the env file cannot be deleted) does not turn it back into an
+    # ordinary failure: the setup is still unsettled, and the removal is still tried.
+    from khandaq.adapters import docker
+
+    def unlink_fails(path):
+        os.remove(path)
+        if "khq-env-" in os.path.basename(path):  # only the runner's env file
+            raise OSError("read-only file system")
+
+    cli = CutOff(CliResult(0, GOOD_OUTPUT, b""))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(docker.os, "unlink", unlink_fails)
+        with pytest.raises(LeftoversError, match="did not return in time"):
+            _runner(cli).run(_request())
+    assert ["rm", "--force", "khq-fwd-run_abc"] in cli.calls
+
+    class Refused(CutOff):
+        def __call__(self, args, *, timeout=None, stdout_limit=None):
+            if args[0] == "run":
+                self.calls.append(list(args))
+                return CliResult(125, b"", b"docker: invalid reference format")
+            return super().__call__(args, timeout=timeout, stdout_limit=stdout_limit)
+
+    with pytest.raises(RunnerError, match="could not start the forwarder") as exc:
+        _runner(Refused(CliResult(0, GOOD_OUTPUT, b""))).run(_request())
+    assert not isinstance(exc.value, LeftoversError)
+
+
+def test_a_credential_that_is_a_word_of_the_daemons_answer_does_not_hide_a_removal():
+    """ "No such container: khq-fwd-…" is the daemon saying the object is gone. It is judged as
+    the daemon said it; only the log is redacted. A credential like `container` would otherwise
+    be cut out of the answer, and a clean run would be reported as having leftovers."""
+    from khandaq.adapters import docker
+
+    class Gone(FakeCli):
+        def __call__(self, args, *, timeout=None, stdout_limit=None):
+            self.calls.append(list(args))
+            kind = "network {} not found" if args[0] == "network" else "No such container: {}"
+            message = "Error response from daemon: " + kind.format(args[-1])
+            return CliResult(1, b"", message.encode())
+
+    assert docker._remove(Gone(CliResult(0, b"", b"")), "run_abc", "container") is True
+    assert docker._remove(Gone(CliResult(0, b"", b"")), "run_abc", "not found") is True
+
+
+def test_the_daemon_is_identified_by_its_own_id():
+    from khandaq.adapters.docker import daemon_id
+
+    class Info:
+        def __init__(self, answer):
+            self.answer, self.calls = answer, []
+
+        def __call__(self, args, *, timeout=None, stdout_limit=None):
+            self.calls.append(list(args))
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return self.answer
+
+    cli = Info(CliResult(0, b"7TRN:WDCD:3YNW\n", b""))
+    assert daemon_id(cli) == "7TRN:WDCD:3YNW"
+    assert cli.calls == [["info", "--format", "{{.ID}}"]]
+    for answer in (
+        CliResult(1, b"", b"Cannot connect to the Docker daemon"),
+        CliResult(0, b"\n", b""),  # a daemon that names none is not identified
+        CliResult(0, b"two words\n", b""),
+        FileNotFoundError("docker"),
+        RunnerError("adapter did not finish within 120s"),
+    ):
+        with pytest.raises(RunnerError):
+            daemon_id(Info(answer))
+
+
+def test_leftovers_of_a_lost_run_are_removed():
+    cli = ScriptedCli()
+    assert remove_run_leftovers("run_abc", cli) is True
+    assert cli.calls == REMOVALS  # one object per call
+
+
+def test_leftovers_that_are_already_gone_count_as_removed():
+    cli = ScriptedCli(run=ABSENT_CONTAINER, fwd=ABSENT_FORWARDER, net=ABSENT_NETWORK)
+    assert remove_run_leftovers("run_abc", cli) is True
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"run": CliResult(1, b"", b"permission denied")},
+        {"fwd": CliResult(1, b"", b"permission denied")},
+        {"net": CliResult(1, b"", b"network has active endpoints")},
+        {"run": RunnerError("adapter did not finish within 60s")},
+        {"run": FileNotFoundError("docker"), "fwd": FileNotFoundError("docker")},
+        # The adapter is gone, the forwarder cannot be removed: the absence must not hide it.
+        {"run": ABSENT_CONTAINER, "fwd": CliResult(1, b"", b"cannot remove: permission denied")},
+        {"run": ABSENT_CONTAINER, "fwd": ABSENT_FORWARDER, "net": CliResult(1, b"", b"in use")},
+        # Failures that say "not found" without the daemon saying the object is gone: a Docker
+        # context that does not exist never reached a daemon, and another object's absence says
+        # nothing about this one.
+        {"run": CliResult(1, b"", b'context "staging" not found')},
+        {"net": CliResult(1, b"", b"docker: 'network' command not found")},
+        {"fwd": ABSENT_CONTAINER},
+        {"net": CliResult(1, b"", b"Error response from daemon: network khq-net-other not found")},
+    ],
+)
+def test_leftovers_that_cannot_be_removed_are_reported(answers):
+    cli = ScriptedCli(**answers)
+    assert remove_run_leftovers("run_abc", cli) is False
+    assert cli.calls == REMOVALS  # every object is still tried after a failure
 
 
 # --- offline runs (spec 035) ----------------------------------------------------------------------
