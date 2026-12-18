@@ -366,7 +366,8 @@ read with the forwarder's own parser: it offers `http/1.1` only.
 - Pacing mcp-scanner: its MCP client holds long-lived event streams; whether turn counting is
   sound for it needs its own look (backlog).
 - A cap shared with runs that hold the rate themselves (`paces_requests`): only `echo` does today,
-  and it sends nothing.
+  and it sends nothing. When a container adapter of that kind reaches its target over the
+  network (`guardrail-replay`, spec 045), it is held back like a `forwarder_paced` run (§6).
 - Counting requests exactly by terminating TLS at the forwarder: rejected, it would end
   end-to-end certificate checks (ADR-0009).
 - PyRIT and promptfoo (specs 029, 030, blocked for the owner).

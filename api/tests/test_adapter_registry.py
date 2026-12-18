@@ -108,6 +108,19 @@ def test_guardrail_replay_is_a_registered_corpus_adapter():
     assert [m.name for m in all_manifests() if m.corpus] == ["guardrail-replay"]
 
 
+def test_only_network_adapters_that_hold_their_own_rate_are_held_back_per_engagement():
+    """Spec 032 §6 with spec 045 §8: a run whose adapter holds its own per-run rate against
+    the target is held back while another such run of the same capped engagement is running.
+    Offline adapters, the built-in echo and mcp-scanner (no rate it could hold) are not."""
+    assert [m.name for m in all_manifests() if m.holds_rate_per_run] == [
+        "garak",
+        "guardrail-replay",
+    ]
+    assert get_manifest("mcp-scanner").holds_rate_per_run is False
+    assert get_manifest("echo").holds_rate_per_run is False
+    assert all(m.holds_rate_per_run is False for m in all_manifests() if m.offline)
+
+
 @pytest.mark.parametrize(
     ("offline", "inputs", "problem"),
     [

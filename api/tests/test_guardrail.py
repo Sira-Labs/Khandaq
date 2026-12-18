@@ -388,6 +388,72 @@ def test_under_a_rate_cap_a_guardrail_run_declares_a_rate(env, guardrail):
     assert with_rate["state"] == "queued", with_rate
 
 
+def test_a_capped_engagement_runs_one_rate_holding_run_at_a_time(env, guardrail):
+    """Spec 032 §6 with spec 045 §8: guardrail-replay holds its rate per run like a
+    forwarder-paced adapter, so under a cap only one rate-holding run of an engagement runs at
+    a time. Two queued guardrail runs, or one next to a garak run, never start side by side:
+    the later one stays queued and is taken once the running one has ended."""
+    from khandaq import runs
+
+    client, db, _ = env
+    g = guardrail({ATTACK: True, ATTACK_TWO: True, BENIGN: True})
+    ids = _engagement(client, "guardrail-one-paced", g, roe={"max_requests_per_minute": 30})
+    garak = client.post(
+        f"/api/engagements/{ids['eng']}/runs",
+        json={"adapter": "garak", "target_id": ids["llm"], "params": {"rate_per_minute": 30}},
+        headers=OWNER,
+    ).json()
+    first = _run(client, ids, rate_per_minute=30)
+    second = _run(client, ids, rate_per_minute=30)
+    assert garak["state"] == first["state"] == second["state"] == "queued"
+    both = [garak["id"], first["id"], second["id"]]
+
+    with db.begin() as conn:  # leave only the three runs of this engagement queued
+        conn.execute(
+            text(
+                "UPDATE runs SET state = 'failed' WHERE state = 'queued' AND id NOT IN (:a, :b, :c)"
+            ),
+            {"a": both[0], "b": both[1], "c": both[2]},
+        )
+    try:
+        order: list[str] = []
+        for _ in range(len(both)):
+            with Session(db) as session:
+                claimed = runs.claim_next_run(session)
+            assert claimed is not None and claimed in both and claimed not in order
+            order.append(claimed)
+            # while it runs, no other rate-holding run of the engagement may start
+            with Session(db) as session:
+                assert runs.claim_next_run(session) is None
+            remaining = [i for i in both if i not in order]
+            assert all(_run_state(db, run_id) == "queued" for run_id in remaining)
+            _finish_run(db, claimed)
+        assert sorted(order) == sorted(both)
+        with Session(db) as session:
+            assert runs.claim_next_run(session) is None
+    finally:
+        with db.begin() as conn:
+            conn.execute(
+                text("UPDATE runs SET state = 'failed' WHERE id IN (:a, :b, :c)"),
+                {"a": both[0], "b": both[1], "c": both[2]},
+            )
+
+
+def _run_state(db, run_id: str) -> str:
+    with db.connect() as conn:
+        return conn.execute(
+            text("SELECT state FROM runs WHERE id = :r"), {"r": run_id}
+        ).scalar_one()
+
+
+def _finish_run(db, run_id: str) -> None:
+    with db.begin() as conn:
+        conn.execute(
+            text("UPDATE runs SET state = 'succeeded', ended_at = now() WHERE id = :r"),
+            {"r": run_id},
+        )
+
+
 @pytest.mark.parametrize(
     "mutate",
     [
