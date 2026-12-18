@@ -22,6 +22,7 @@ STRANGER = {"X-Khandaq-Dev-User": "stranger@test"}
 VIEWER = {"X-Khandaq-Dev-User": "viewer@test"}
 OCTET = {"Content-Type": "application/octet-stream"}
 EVIDENCE_KEY = "synthetic-test-evidence-key-0123456789"
+CREDENTIAL_KEY = "synthetic-credential-envelope-key-0123456789"
 MODEL = b"synthetic model bytes \x00\x01 " * 40
 DATASET = b"synthetic dataset bytes \x02\x03 " * 30
 MODEL_DIGEST = "sha256:" + hashlib.sha256(MODEL).hexdigest()
@@ -133,10 +134,11 @@ def env(tmp_path_factory):
                 raise
 
     settings = get_settings()
-    names = ("evidence_dir", "evidence_key", "object_store_url")
+    names = ("evidence_dir", "evidence_key", "object_store_url", "credential_key")
     previous = {name: getattr(settings, name) for name in names}
     settings.evidence_dir = str(tmp_path_factory.mktemp("evidence"))
     settings.evidence_key = EVIDENCE_KEY
+    settings.credential_key = CREDENTIAL_KEY
     settings.object_store_url = ""
     app = main.create_app()
     app.dependency_overrides[get_session] = _get_session
