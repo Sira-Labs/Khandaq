@@ -650,7 +650,7 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       status, affecting its target's component or the engagement root, recorded mappings as
       properties). Read from one `REPEATABLE READ` snapshot like the report; answered as
       `application/vnd.cyclonedx+json`; audited `bom.exported` (spec version, counts) and
-      committed before the response. Any member may export. 10 unit tests and 4 Postgres
+      committed before the response. Any member may export. 12 unit tests and 7 Postgres
       tests; the whole api suite (603 tests) passed against Postgres 16 locally and a sample
       validated against the official CycloneDX 1.7 JSON schema. Decisions: the engagement is
       `metadata.component` (`application`, `bom-ref engagement:<id>`); a component is named by
@@ -663,7 +663,17 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       the ledger and the evidence store are untouched. Not done: adapter-generated BOMs
       (Cisco aibom, OWASP AIBOM Generator, ModelAudit `--sbom`) need a source tree or network
       input and are their own spec; the console download; a signature or a ledger pin; SPDX
-      3.0 AI. Next in the sprint: the guardrail-regression harness (phase 09).
+      3.0 AI. Review of #114 (DeepSeek + GLM): tests now cover non-canonical and duplicate
+      findings (a second scan of the same finding yields one vulnerability), the document's
+      no-credential guarantee (a synthetic target credential set through the credential route
+      and the evidence key are absent) and the fail-closed audit write; the Khandaq tool
+      version is asserted against `__version__`; `khandaq:location` is emitted as a URL
+      without userinfo, query or fragment (a presigned URL's signature must not leave in the
+      BOM), plain locations unchanged; the route reads the engagement id before the snapshot
+      ends the request transaction; an unknown finding status fails the export instead of
+      falling back to `in_triage`; the spec notes that `id` is the rule id and may repeat —
+      `bom-ref` identifies a vulnerability. Next in the sprint: the guardrail-regression
+      harness (phase 09).
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,

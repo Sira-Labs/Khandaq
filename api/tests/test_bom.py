@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import uuid
 
+from khandaq import __version__
 from khandaq.bom import SEVERITY_ORDER, assemble_bom
 from khandaq.models import Engagement, Finding, Run, Target, TargetArtefact
 
@@ -76,6 +78,7 @@ def _finding(
     title: str = "unsafe operator",
     mappings: list[dict] | None = None,
     also: list[str] | None = None,
+    canonical: bool = True,
 ) -> Finding:
     xk: dict = {"mappings": mappings or [], "also_found_by": also or []}
     return Finding(
@@ -83,7 +86,7 @@ def _finding(
         engagement_id="eng_0000000000000001",
         run_id=rid,
         fingerprint=f"fp-{fid}",
-        canonical=True,
+        canonical=canonical,
         rule_id=rule,
         title=title,
         severity=severity,
@@ -127,7 +130,7 @@ def test_the_document_is_cyclonedx_17():
     assert _props(root)["khandaq:authorisation_ref"] == "SOW-7"
     tools = doc["metadata"]["tools"]["components"]
     assert tools[0]["name"] == "khandaq" and tools[0]["type"] == "application"
-    assert tools[0]["version"]
+    assert tools[0]["version"] == __version__
     assert doc["components"] == [] and doc["vulnerabilities"] == []
 
 
@@ -183,7 +186,7 @@ def test_succeeded_runs_name_the_tools_and_scanners():
     doc = _build(targets=[model], runs=runs)
     names = [(t["name"], t.get("version")) for t in doc["metadata"]["tools"]["components"]]
     assert names == [
-        ("khandaq", doc["metadata"]["tools"]["components"][0].get("version")),
+        ("khandaq", __version__),
         ("khandaq-adapter-echo", None),
         ("khandaq-adapter-modelaudit", "0.2.60"),
         ("khandaq-adapter-modelscan", "0.8.8"),
@@ -319,3 +322,28 @@ def test_targets_and_findings_are_ordered():
         "rule.low",
     ]
     assert SEVERITY_ORDER == ["critical", "high", "medium", "low", "info"]
+
+
+def test_non_canonical_findings_are_not_listed():
+    model = _target("tgt_model", "model_artifact", {"digest": DIGEST})
+    runs = [_run("run_model", "modelscan", target="tgt_model")]
+    findings = [
+        _finding("fnd_canonical", "run_model"),
+        _finding("fnd_duplicate", "run_model", canonical=False),
+    ]
+    doc = _build(targets=[model], runs=runs, findings=findings)
+    assert [v["bom-ref"] for v in doc["vulnerabilities"]] == ["finding:fnd_canonical"]
+
+
+def test_a_location_carries_no_credentials():
+    location = (
+        "https://svc-account:secret-token@storage.acme.test:9443/bucket/model.bin"
+        "?X-Amz-Signature=abc123#part"
+    )
+    dataset = _target("tgt_data", "dataset", {"location": location})
+    doc = _build(targets=[dataset])
+    props = _props(doc["components"][0])
+    assert props["khandaq:location"] == "https://storage.acme.test:9443/bucket/model.bin"
+    text = json.dumps(doc)
+    assert "secret-token" not in text
+    assert "X-Amz-Signature" not in text

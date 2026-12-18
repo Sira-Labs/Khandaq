@@ -56,7 +56,8 @@ can feed it into the admission gate in CI and to a customer's supply-chain inven
     - `properties` (name/value strings, sorted by name): `khandaq:target_id`,
       `khandaq:target_type`, `khandaq:content_stored` (`"true"`/`"false"`),
       `khandaq:content_bytes` when stored, `khandaq:declared_digest` when the target declares
-      one (`sha256:…`), `khandaq:location` when the target names one, and `khandaq:scanned_by`
+      one (`sha256:…`), `khandaq:location` when the target names one (a URL without its
+      userinfo, query or fragment — see Behaviour 5), and `khandaq:scanned_by`
       when succeeded runs exist on the target (`adapter@version` or `adapter`, comma-joined,
       sorted).
   - `vulnerabilities`: one per canonical finding of the engagement, ordered by severity
@@ -94,7 +95,10 @@ can feed it into the admission gate in CI and to a customer's supply-chain inven
    mappings are the ones recorded on the finding (spec 020).
 5. **Read-only and bounded.** The export creates no finding, runs nothing, decrypts no
    content and returns no artefact bytes or credentials. It contains ids, sizes, digests,
-   names, titles and rule ids from stored rows only. No file is written.
+   names, titles and rule ids from stored rows only. A `location` that is a URL is emitted
+   without userinfo, query string or fragment (`https://user:pw@host/p?X-Amz-Signature=…`
+   becomes `https://host/p`), so a secret or a presigned URL's signature never leaves in the
+   document; a plain location is emitted as given. No file is written.
 6. **Fail closed on the audit write.** Like a report export, the `bom.exported` entry is
    committed before the document leaves; if the audit write fails the response is an error.
 7. **Invariants.** A non-member is refused as on every engagement route (`403`), an unknown
@@ -129,13 +133,17 @@ Unit (`api/tests/test_bom.py`, no database): `test_the_document_is_cyclonedx_17`
 `test_a_dataset_is_data_and_an_llm_endpoint_is_no_component`,
 `test_succeeded_runs_name_the_tools_and_scanners`,
 `test_findings_attach_to_their_component_or_the_engagement`,
+`test_finding_properties_carry_its_mappings_and_sources`,
 `test_analysis_state_follows_the_finding_status`,
 `test_the_same_state_and_time_give_the_same_document`,
-`test_targets_and_findings_are_ordered`.
+`test_targets_and_findings_are_ordered`,
+`test_non_canonical_findings_are_not_listed`, `test_a_location_carries_no_credentials`.
 
 Integration (`api/tests/test_bom_api.py`, Postgres, findings stored through the run path with
 the ScannerRunner stand-in): `test_bom_of_an_engagement`, `test_bom_export_is_audited_once`,
-`test_bom_is_read_only`, `test_bom_access_and_media_type`.
+`test_bom_is_read_only`, `test_bom_access_and_media_type`,
+`test_bom_lists_a_deduplicated_finding_once`, `test_bom_carries_no_target_credential`,
+`test_bom_fails_closed_when_the_audit_write_fails`.
 
 Security: the access tests; a test that neither stored content nor the credential appears in
 the exported document; all samples synthetic.
@@ -148,6 +156,10 @@ the exported document; all samples synthetic.
   adapter with its own input.
 - A BOM is an inventory, not a judgement: a component with no findings was not necessarily
   scanned (see `khandaq:scanned_by` and `metadata.tools`).
+- A vulnerability's `id` is its finding's `rule_id`, so two canonical findings from the same
+  rule (different subjects) share an `id`; `bom-ref` (`finding:<finding id>`) is what
+  identifies each entry. A consumer keying on `(source.name, id)` sees the rule, not the
+  finding.
 - No signature. Binding the BOM to the ledger pin, signing it and an SPDX 3.0 AI rendering are
   follow-ups.
 

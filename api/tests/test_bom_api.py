@@ -357,3 +357,57 @@ def test_bom_access_and_media_type(env):
     assert r.status_code == 404
     r = _bom(client, ids)
     assert r.headers["content-type"] == "application/vnd.cyclonedx+json"
+
+
+def test_bom_lists_a_deduplicated_finding_once(env):
+    client, db = env
+    ids = _engagement(client, db, "bom dedup")
+    finding = scanner_finding("modelaudit", "builtins", "eval")
+    _scan(client, db, ids, "modelaudit", [finding])
+    _scan(client, db, ids, "modelaudit", [finding])  # a second sighting: a non-canonical row
+
+    with db.connect() as conn:
+        canonical = list(
+            conn.execute(
+                text("SELECT canonical FROM findings WHERE engagement_id = :e"),
+                {"e": ids["eng"]},
+            ).scalars()
+        )
+    assert sorted(canonical) == [False, True]
+
+    doc = _bom(client, ids).json()
+    listed = [v for v in doc["vulnerabilities"] if v["id"] == "modelaudit.S115"]
+    assert len(listed) == 1
+    assert listed[0]["affects"] == [{"ref": f"target:{ids['model']}"}]
+
+
+def test_bom_carries_no_target_credential(env):
+    client, db = env
+    ids = _engagement(client, db, "bom credential")
+    secret = "synthetic-bom-target-secret-7f3a9c"
+    r = client.put(
+        f"/api/engagements/{ids['eng']}/targets/{ids['llm']}/credential",
+        json={"value": secret},
+        headers=OWNER,
+    )
+    assert r.status_code == 200, r.text
+    _scan(client, db, ids, "modelaudit", [scanner_finding("modelaudit", "os", "popen")])
+
+    r = _bom(client, ids)
+    assert r.status_code == 200, r.text
+    assert secret not in r.text
+    assert EVIDENCE_KEY not in r.text
+    assert MODEL.decode("latin-1")[:20] not in r.text
+
+
+def test_bom_fails_closed_when_the_audit_write_fails(env, monkeypatch):
+    client, db = env
+    ids = _engagement(client, db, "bom audit fails")
+    from khandaq import audit
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("audit store unavailable")
+
+    monkeypatch.setattr(audit, "record", unavailable)
+    with pytest.raises(RuntimeError, match="audit store unavailable"):
+        _bom(client, ids)

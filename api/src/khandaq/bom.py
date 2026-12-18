@@ -14,6 +14,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -66,6 +67,23 @@ def _tool_label(adapter: str, version: str | None) -> str:
     return f"{adapter}@{version}" if version else adapter
 
 
+def _public_location(location: str) -> str:
+    """A location URL without userinfo, query or fragment: the document leaves the system, so
+    a credential or a presigned URL's signature must not travel with it. A plain location (no
+    scheme or host) is returned as it was given."""
+    parts = urlsplit(location)
+    if not parts.scheme or not parts.netloc:
+        return location
+    if not (parts.username or parts.password or parts.query or parts.fragment):
+        return location
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    if parts.port:
+        host = f"{host}:{parts.port}"
+    return urlunsplit(parts._replace(netloc=host, query="", fragment=""))
+
+
 def _component(target: Target, artefact: TargetArtefact | None, scanned: set[str]) -> dict:
     spec = target.spec or {}
     props: dict[str, str | None] = {
@@ -78,7 +96,7 @@ def _component(target: Target, artefact: TargetArtefact | None, scanned: set[str
         props["khandaq:declared_digest"] = declared
     location = spec.get("location")
     if isinstance(location, str) and location:
-        props["khandaq:location"] = location
+        props["khandaq:location"] = _public_location(location)
     if artefact is not None:
         props["khandaq:content_bytes"] = str(artefact.bytes)
     if scanned:
@@ -131,7 +149,7 @@ def _vulnerability(finding: Finding, ref: str) -> dict:
         "source": {"name": "khandaq"},
         "description": finding.title or finding.rule_id or finding.id,
         "ratings": [{"severity": finding.severity}],
-        "analysis": {"state": _ANALYSIS_STATE.get(finding.status, "in_triage")},
+        "analysis": {"state": _ANALYSIS_STATE[finding.status]},
         "affects": [{"ref": ref}],
         "properties": _properties(props),
     }

@@ -17,7 +17,9 @@ CDX_MEDIA_TYPE = "application/vnd.cyclonedx+json"
 def get_bom(
     access: EngagementAccess = Depends(require_engagement_role()),
 ) -> JSONResponse:
+    # Read before build_bom ends the request's transaction: that expires access.engagement.
+    engagement_id = access.engagement.id
     doc = bom.build_bom(access.session, access.engagement)
-    bom.record_export(access.session, access.engagement.id, doc, actor=access.user)
+    bom.record_export(access.session, engagement_id, doc, actor=access.user)
     access.session.commit()  # on record before it leaves; a failed audit write fails the export
     return JSONResponse(content=doc, media_type=CDX_MEDIA_TYPE)
