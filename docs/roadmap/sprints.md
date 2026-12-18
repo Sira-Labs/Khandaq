@@ -42,7 +42,9 @@ model targets and asks for the dataset, and the pre-flight gives the run's own r
 (spec 039). `modelaudit` is the second scanner for the same stored model, registered under the
 same rules (spec 040). A read-only view compares the two scanners' latest runs on a model:
 what both report, what only one does (spec 041), shown in the console per model (spec 042)
-and carried by the exported report (spec 043).
+and carried by the exported report (spec 043). The engagement's AI-BOM is a CycloneDX 1.7
+JSON export built from the stored targets, runs and findings (spec 044). Next: the
+guardrail-regression harness.
 
 ## R1 — the spine
 
@@ -101,7 +103,7 @@ to CapRover staging.
 | 6 | Cisco mcp-scanner adapter (phase 07) + agent target type; console setup; garak runs in the sandbox | 025–027 (done; the scope lock already had the `mcp_server` and `agent` types) |
 | 7 | Per-run target credentials (028, done); then finish adapter execution: PyRIT, promptfoo, mcp-scanner run their real tools in the spec-012 sandbox (spec-027 pattern) | 028, 031 (done); 029, 030 (blocked for the owner) |
 | 8 | A pacing forwarder for garak (lets capped engagements run it); ART adapter (phase 05) + model_artifact/dataset target types | 032–035 (034: artefact intake; 035: ART runs on the content, offline) |
-| 9 | Supply chain: ModelAudit/ModelScan consensus + AI-BOM (phase 08); guardrail-regression harness (phase 09) | 036 (ModelScan adapter, done); 037 (ModelScan runs: offline runs with one input, done); 038 (console launcher for offline runs, done); 039 (stored-content targets and upload in the console, done); 040 (ModelAudit adapter, registered, done); 041 (scanner consensus view in the API, done); 042 (that view in the console, done); 043 (that view in the exported report, done); then AI-BOM, the guardrail harness |
+| 9 | Supply chain: ModelAudit/ModelScan consensus + AI-BOM (phase 08); guardrail-regression harness (phase 09) | 036 (ModelScan adapter, done); 037 (ModelScan runs: offline runs with one input, done); 038 (console launcher for offline runs, done); 039 (stored-content targets and upload in the console, done); 040 (ModelAudit adapter, registered, done); 041 (scanner consensus view in the API, done); 042 (that view in the console, done); 043 (that view in the exported report, done); 044 (the engagement's AI-BOM as CycloneDX 1.7 JSON, done); then the guardrail harness |
 
 (Forecast numbers shifted by one on 2026-10-03: spec 012 closes R1's execution gap; and by one
 again the same day: spec 013 wires the pinned ledger root into report re-verification, spec 014
