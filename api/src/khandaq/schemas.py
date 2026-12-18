@@ -177,6 +177,45 @@ class ScannerConsensusOut(BaseModel):
     summary: dict[str, Any]
 
 
+class GuardrailDriftOut(BaseModel):
+    """What changed against the previous run of the same corpus (spec 045)."""
+
+    model_config = ConfigDict(from_attributes=True)
+    previous_run_id: str
+    attack_block_rate_delta: float
+    false_positive_rate_delta: float
+    regressed: list[int]
+    improved: list[int]
+    new_false_positives: list[int]
+    resolved_false_positives: list[int]
+    worsened: bool
+
+
+class GuardrailRunOut(BaseModel):
+    """One guardrail-replay run's rates and its drift against the previous run of its corpus."""
+
+    model_config = ConfigDict(from_attributes=True)
+    run_id: str
+    adapter_version: str | None
+    ended_at: dt.datetime | None
+    corpus_sha256: str
+    attacks_total: int
+    attacks_blocked: int
+    attack_block_rate: float
+    benign_total: int
+    benign_blocked: int
+    false_positive_rate: float
+    baseline: bool
+    drift: GuardrailDriftOut | None
+
+
+class GuardrailOut(BaseModel):
+    """The guardrail-regression harness view of an agent target: its runs, newest first."""
+
+    target_id: str
+    runs: list[GuardrailRunOut]
+
+
 class AuditOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str

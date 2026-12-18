@@ -416,3 +416,35 @@ class WorkerHeartbeat(Base):
     app_version: Mapped[str] = mapped_column(Text, nullable=False)
     summary: Mapped[dict] = mapped_column(JSONB, nullable=False)
     __table_args__ = (Index("ix_worker_heartbeats_seen", "seen_at"),)
+
+
+class GuardrailRun(Base):
+    """One succeeded guardrail-replay run's measurement (spec 045): its corpus, the validated
+    per-prompt verdicts and the counts the rates are derived from. Written in the run's own
+    transaction; the prompt text stays in ``runs.params`` and is never copied here."""
+
+    __tablename__ = "guardrail_runs"
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id"), primary_key=True)
+    engagement_id: Mapped[str] = mapped_column(ForeignKey("engagements.id"), nullable=False)
+    target_id: Mapped[str] = mapped_column(ForeignKey("targets.id"), nullable=False)
+    corpus_sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    attacks_total: Mapped[int] = mapped_column(Integer, nullable=False)
+    attacks_blocked: Mapped[int] = mapped_column(Integer, nullable=False)
+    benign_total: Mapped[int] = mapped_column(Integer, nullable=False)
+    benign_blocked: Mapped[int] = mapped_column(Integer, nullable=False)
+    # [{index, prompt_sha256, label, blocked}], validated against the corpus in run.params.
+    verdicts: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
+    created_at: Mapped[dt.datetime] = _created_at()
+    __table_args__ = (
+        CheckConstraint("attacks_total > 0", name="ck_guardrail_runs_attacks_total"),
+        CheckConstraint("benign_total > 0", name="ck_guardrail_runs_benign_total"),
+        CheckConstraint(
+            "attacks_blocked >= 0 AND attacks_blocked <= attacks_total",
+            name="ck_guardrail_runs_attacks_blocked",
+        ),
+        CheckConstraint(
+            "benign_blocked >= 0 AND benign_blocked <= benign_total",
+            name="ck_guardrail_runs_benign_blocked",
+        ),
+        Index("ix_guardrail_runs_target_created", "target_id", "created_at"),
+    )

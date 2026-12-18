@@ -44,6 +44,7 @@ def test_container_manifests_match_their_adapter_yaml(manifest):
     assert manifest.accepts_credential == disk.get("accepts_credential", False)
     assert manifest.offline == disk.get("offline", False)
     assert list(manifest.inputs) == disk.get("inputs", [])
+    assert manifest.corpus == disk.get("corpus", False)
     assert manifest.problems() == []
 
 
@@ -90,6 +91,19 @@ def test_modelaudit_is_a_registered_offline_adapter_with_one_input():
     assert scanner.inputs == ("model",)
     assert scanner.image == "ghcr.io/sira-labs/khandaq-adapter-modelaudit:0.2.60"
     assert scanner.paces_requests is True and scanner.accepts_credential is False
+
+
+def test_guardrail_replay_is_a_registered_corpus_adapter():
+    """Spec 045: Khandaq's own guardrail-replay adapter (ADR-0020) reaches its one agent target
+    over the network, replays a corpus from its params, and paces itself when given a rate."""
+    manifest = get_manifest("guardrail-replay")
+    assert manifest is not None and not manifest.builtin and manifest.offline is False
+    assert manifest.corpus is True
+    assert manifest.image == "ghcr.io/sira-labs/khandaq-adapter-guardrail-replay:1.0.0"
+    assert manifest.entrypoint == "/usr/local/bin/wrap.py"
+    assert manifest.phases == ["09-guardrails"]
+    assert manifest.paces_requests is True and manifest.accepts_credential is True
+    assert [m.name for m in all_manifests() if m.corpus] == ["guardrail-replay"]
 
 
 @pytest.mark.parametrize(

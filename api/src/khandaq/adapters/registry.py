@@ -101,7 +101,26 @@ MODELAUDIT = AdapterManifest(
     inputs=("model",),
 )
 
-_REGISTRY = {m.name: m for m in (ECHO, GARAK, MCP_SCANNER, ART, MODELSCAN, MODELAUDIT)}
+# Guardrail-replay is Khandaq's own harness, not a wrapped third-party tool (spec 045, ADR-0020):
+# it sends a labelled corpus from its run params to the guardrail check endpoint of an `agent`
+# target, one request at a time, paced by `rate_per_minute` when one is given.
+GUARDRAIL_REPLAY = AdapterManifest(
+    name="guardrail-replay",
+    version="1.0.0",
+    phases=["09-guardrails"],
+    frameworks=["owasp-llm-2026", "atlas"],
+    severity_table={"attack-allowed": "high", "benign-blocked": "low"},
+    image="ghcr.io/sira-labs/khandaq-adapter-guardrail-replay:1.0.0",
+    entrypoint="/usr/local/bin/wrap.py",
+    resources={"cpu": "1", "memory": "1Gi"},
+    paces_requests=True,
+    accepts_credential=True,
+    corpus=True,
+)
+
+_REGISTRY = {
+    m.name: m for m in (ECHO, GARAK, MCP_SCANNER, ART, MODELSCAN, MODELAUDIT, GUARDRAIL_REPLAY)
+}
 
 
 def get_manifest(name: str) -> AdapterManifest | None:

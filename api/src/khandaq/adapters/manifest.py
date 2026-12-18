@@ -38,6 +38,10 @@ class AdapterManifest:
     # content of the run's own target, ``dataset`` that of the target in ``dataset_target_id``.
     # The scope lock decides each of them; nothing that is not named here reaches the container.
     inputs: tuple[str, ...] = ()
+    # True when the adapter replays a labelled corpus of the assessor's from its run params
+    # (spec 045). Such an adapter is a container adapter that reaches its one `agent` target over
+    # the network: it is neither builtin nor offline.
+    corpus: bool = False
 
     def problems(self) -> list[str]:
         """Return reasons this manifest is invalid (empty list = valid)."""
@@ -66,4 +70,8 @@ class AdapterManifest:
             issues.append("an offline adapter is handed at least the model (inputs)")
         if self.inputs and not self.offline:
             issues.append("only an offline adapter is handed stored contents (inputs)")
+        if self.corpus and (self.builtin or self.offline):
+            issues.append(
+                "a corpus adapter is a container adapter that reaches its target (corpus)"
+            )
         return issues

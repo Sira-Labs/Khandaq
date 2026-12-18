@@ -31,7 +31,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
-from . import artefacts, audit, target_credentials
+from . import artefacts, audit, guardrail, target_credentials
 from .adapters import AdapterManifest, build_run_request, get_manifest, get_runner
 from .artefacts import ArtefactError
 from .campaign_diff import record_diff
@@ -165,6 +165,15 @@ def input_refusal(
         # A container adapter reaches its target over the network; stored content has none.
         if target.type in _ARTEFACT_TYPES and not manifest.builtin:
             return f"adapter '{manifest.name}' needs a network target, not a {target.type}"
+        if manifest.corpus:
+            # The guardrail harness (spec 045) replays its corpus against the guardrail in front
+            # of an agent: its one target is an `agent` target, under the same scope rules.
+            if target.type != "agent":
+                return (
+                    f"adapter '{manifest.name}' replays a guardrail corpus against an agent "
+                    f"target, not a {target.type}"
+                )
+            return guardrail.corpus_refusal(params)
         return None
     if target.type != "model_artifact":
         return f"adapter '{manifest.name}' runs on a model_artifact target, not a {target.type}"
@@ -511,6 +520,14 @@ def _persist_results(
 ) -> dict:
     """Seal evidence and store findings under the engagement lock; the caller commits."""
     lock_engagement(session, engagement_id)
+
+    # A guardrail-replay run's report is its measurement (spec 045): validated against the corpus
+    # in the run's params and recorded in this transaction, before anything is sealed. A report
+    # that is missing or disagrees with the corpus raises, and the run fails with nothing sealed.
+    run = session.get(Run, run_id)
+    manifest = get_manifest(run.adapter) if run is not None else None
+    if run is not None and manifest is not None and manifest.corpus:
+        guardrail.record(session, run, artifacts)
 
     # Seal each evidence artefact; map the adapter's local ids to persisted evidence ids.
     local_to_id: dict[str, str] = {}
