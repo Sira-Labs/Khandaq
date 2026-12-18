@@ -45,7 +45,8 @@ what both report, what only one does (spec 041), shown in the console per model 
 and carried by the exported report (spec 043). The guardrail-regression harness is in: a
 `guardrail-replay` run replays the assessor's labelled corpus against the guardrail check endpoint
 of an `agent` target, records what each prompt got (`guardrail_runs`, spec 045) and the API shows
-the block rate, the false-positive rate and the drift against the previous run of the same corpus.
+the block rate, the false-positive rate and the drift against the previous run of the same corpus;
+the console shows that view per `agent` target since spec 046.
 
 ## R1 — the spine
 
@@ -104,7 +105,7 @@ to CapRover staging.
 | 6 | Cisco mcp-scanner adapter (phase 07) + agent target type; console setup; garak runs in the sandbox | 025–027 (done; the scope lock already had the `mcp_server` and `agent` types) |
 | 7 | Per-run target credentials (028, done); then finish adapter execution: PyRIT, promptfoo, mcp-scanner run their real tools in the spec-012 sandbox (spec-027 pattern) | 028, 031 (done); 029, 030 (blocked for the owner) |
 | 8 | A pacing forwarder for garak (lets capped engagements run it); ART adapter (phase 05) + model_artifact/dataset target types | 032–035 (034: artefact intake; 035: ART runs on the content, offline) |
-| 9 | Supply chain: ModelAudit/ModelScan consensus + AI-BOM (phase 08); guardrail-regression harness (phase 09) | 036 (ModelScan adapter, done); 037 (ModelScan runs: offline runs with one input, done); 038 (console launcher for offline runs, done); 039 (stored-content targets and upload in the console, done); 040 (ModelAudit adapter, registered, done); 041 (scanner consensus view in the API, done); 042 (that view in the console, done); 043 (that view in the exported report, done); 044 (AI-BOM, in review); 045 (guardrail-regression harness, done); next the harness in the console and in the report |
+| 9 | Supply chain: ModelAudit/ModelScan consensus + AI-BOM (phase 08); guardrail-regression harness (phase 09) | 036 (ModelScan adapter, done); 037 (ModelScan runs: offline runs with one input, done); 038 (console launcher for offline runs, done); 039 (stored-content targets and upload in the console, done); 040 (ModelAudit adapter, registered, done); 041 (scanner consensus view in the API, done); 042 (that view in the console, done); 043 (that view in the exported report, done); 044 (AI-BOM, in review); 045 (guardrail-regression harness, done); 046 (the harness in the console, in review); next the harness in the exported report |
 
 (Forecast numbers shifted by one on 2026-10-03: spec 012 closes R1's execution gap; and by one
 again the same day: spec 013 wires the pinned ledger root into report re-verification, spec 014

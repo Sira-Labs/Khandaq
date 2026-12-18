@@ -100,6 +100,20 @@ describe("api client", () => {
     expect(sentHeaders(1)["X-Khandaq-Dev-User"]).toBe("dev@acme.test");
   });
 
+  it("guardrail reads an agent target's replay history without a CSRF token", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
+    fetchMock.mockResolvedValueOnce(json(200, { target_id: "tgt_1", runs: [] }));
+    const { api } = await import("../api");
+    await api.me();
+    const view = await api.guardrail("eng_1", "tgt_1");
+
+    expect(view.runs).toEqual([]);
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("/api/engagements/eng_1/targets/tgt_1/guardrail");
+    expect(init.method).toBe("GET");
+    expect(sentHeaders(1)["X-Khandaq-CSRF"]).toBeUndefined();
+  });
+
   it("builds a login URL that only returns to a same-origin path", async () => {
     const { loginUrl } = await import("../api");
     expect(loginUrl("/eng/eng_1")).toBe("/api/auth/login?method=google&next=%2Feng%2Feng_1");

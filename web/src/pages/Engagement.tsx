@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { api, type Adapter, type RunParams } from "../api";
 import { CampaignsPanel } from "../components/CampaignsPanel";
+import { GuardrailPanel } from "../components/GuardrailPanel";
 import { ReportPanel } from "../components/ReportPanel";
 import { RunsPanel } from "../components/RunsPanel";
 import { ScannerConsensusPanel } from "../components/ScannerConsensusPanel";
@@ -246,6 +247,8 @@ export function Engagement({ engagementId }: { engagementId: string }) {
       </section>
 
       <ScannerConsensusPanel engagementId={engagementId} targets={targets.data ?? []} />
+
+      <GuardrailPanel engagementId={engagementId} targets={targets.data ?? []} />
 
       <CampaignsPanel engagementId={engagementId} />
 

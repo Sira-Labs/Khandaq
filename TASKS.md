@@ -588,6 +588,23 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       Docker in the nightly sandbox, so the image was not built, and the contract test runs the
       wrapper against a guardrail HTTP server on loopback. Next in the sprint: the harness in
       the console, then the report.
+- [x] S9-11 — spec 046 the guardrail-regression harness in the console (nightly run of
+      2026-12-18, UTC): `GuardrailPanel` on the engagement page mirrors the read route of
+      spec 045: one block per `agent` target (labelled as in the launcher), each succeeded
+      `guardrail-replay` run newest first with its adapter version, shortened corpus digest,
+      attacks blocked and benign prompts blocked with their rates, a `baseline` badge and the
+      drift against the previous run of the same corpus — the two rate deltas in percentage
+      points and the changed prompt indices by category (`regressed`, `improved`, `new false
+      positives`, `resolved false positives`), or "No prompt changed its verdict." — and the
+      API's `worsened` badge. Decisions: `baseline` and `worsened` are the API's fields, never
+      derived from deltas or counts; a rate is `(rate * 100).toFixed(1)` with `%` and a delta
+      is signed percentage points with one decimal (`0.0 points` when it rounds to zero);
+      prompts appear by index only (the API has no prompt text); an agent target without a run
+      says so rather than being hidden; a finished run invalidates the `guardrail` query as it
+      does the comparison (spec 042); an error is shown per target with the API's message; the
+      panel has no control. Not done: the report section (next), a corpus entry in the console,
+      an alert on `worsened`. Web only; no API change. Next in the sprint: the harness in the
+      exported report.
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,
