@@ -46,7 +46,7 @@ runs on a model: what both report, what only one does (spec 041), shown in the c
 a `guardrail-replay` run replays the assessor's labelled corpus against the guardrail check
 endpoint of an `agent` target, records what each prompt got (`guardrail_runs`, spec 045) and the
 API shows the block rate, the false-positive rate and the drift against the previous run of the
-same corpus.
+same corpus. The exported report carries the harness for every `agent` target (spec 047).
 
 ## R1 — the spine
 
