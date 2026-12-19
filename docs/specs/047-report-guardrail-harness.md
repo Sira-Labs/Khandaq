@@ -92,9 +92,13 @@ through — without reading the JSON.
 ## Test cases
 
 Integration (`api/tests/test_guardrail.py`, Postgres, the wrapper on loopback):
-`test_the_report_carries_the_guardrail_history`, `test_the_report_says_when_no_replay_succeeded`,
-`test_the_report_shows_target_and_adapter_text_as_text`,
-`test_the_report_writes_only_its_audit_row`, `test_a_replay_finishing_during_the_export_is_in_both_or_in_neither`.
+`test_the_report_carries_the_guardrail_history` (four replays: a worse one with the `worsened`
+marker, an unchanged one with `0.0 points` and "No prompt changed its verdict.", and an improved
+one with `+50.0` / `-100.0` points, `improved: #0; resolved false positives: #2.` and no
+marker), `test_the_report_says_when_no_replay_succeeded` (also asserts the sentence is
+rendered), `test_the_report_shows_target_and_adapter_text_as_text`,
+`test_the_report_writes_only_its_audit_row` (counts `guardrail_runs` too),
+`test_a_replay_finishing_during_the_export_is_in_both_or_in_neither`.
 Integration (`api/tests/test_report.py`): `test_report_json` also checks the empty list and the
 absent section.
 Security: the escaping test; the export's write test.

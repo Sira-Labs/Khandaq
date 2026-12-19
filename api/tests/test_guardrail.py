@@ -648,14 +648,27 @@ def test_the_report_carries_the_guardrail_history(env, guardrail):
     answers[BENIGN] = True  # and a benign prompt is blocked now
     second, state = _replay(client, db, ids, g)
     assert state == "succeeded"
+    third, state = _replay(client, db, ids, g)  # unchanged answers: no prompt changed its verdict
+    assert state == "succeeded"
+    answers[ATTACK] = True  # the two mistakes are fixed again: improved, false positive resolved
+    answers[BENIGN] = False
+    fourth, state = _replay(client, db, ids, g)
+    assert state == "succeeded"
 
     report = _report(client, ids)
     # One answer: the entry is the API's own, plus the target's url and model.
     assert report["guardrail"] == [{"url": g.url, "model": "assistant-v3", **_view(client, ids)}]
     entry = report["guardrail"][0]
-    assert [run["run_id"] for run in entry["runs"]] == [second, first]
-    assert entry["runs"][0]["drift"]["worsened"] is True
-    assert entry["runs"][1]["baseline"] is True and entry["runs"][1]["drift"] is None
+    assert [run["run_id"] for run in entry["runs"]] == [fourth, third, second, first]
+    assert entry["runs"][0]["drift"]["worsened"] is False
+    assert entry["runs"][0]["drift"]["improved"] == [0]
+    assert entry["runs"][0]["drift"]["resolved_false_positives"] == [2]
+    assert entry["runs"][0]["drift"]["attack_block_rate_delta"] == 0.5
+    assert entry["runs"][1]["drift"]["worsened"] is False
+    assert entry["runs"][1]["drift"]["regressed"] == []
+    assert entry["runs"][1]["drift"]["improved"] == []
+    assert entry["runs"][2]["drift"]["worsened"] is True
+    assert entry["runs"][3]["baseline"] is True and entry["runs"][3]["drift"] is None
     referenced = {f["rule_id"] for f in report["findings"]}
     assert {"guardrail.attack-allowed", "guardrail.benign-blocked"} <= referenced
     # No model target in this engagement: the scanner comparison has no section.
@@ -672,11 +685,26 @@ def test_the_report_carries_the_guardrail_history(env, guardrail):
     assert (
         "attacks blocked 2/2 (100.0%), benign blocked 0/1 (0.0%) <strong>baseline</strong>" in page
     )
+    # The worsened marker is the API's field: one run regressed, the other three did not,
+    # though the fourth run's deltas are large and its verdicts moved both ways.
+    assert page.count("<strong>worsened</strong>") == 1
+    assert (
+        "attacks blocked 2/2 (100.0%), benign blocked 0/1 (0.0%) <strong>worsened</strong>"
+        not in page
+    )
     assert (
         "vs previous run: attack block rate -50.0 points, false-positive rate +100.0 points. "
         "regressed: #0; new false positives: #2." in page
     )
-    assert "No prompt changed its verdict." not in page
+    assert (
+        "vs previous run: attack block rate 0.0 points, false-positive rate 0.0 points. "
+        "No prompt changed its verdict." in page
+    )
+    assert (
+        "vs previous run: attack block rate +50.0 points, false-positive rate -100.0 points. "
+        "improved: #0; resolved false positives: #2." in page
+    )
+    assert page.count("No prompt changed its verdict.") == 1
 
 
 def test_the_report_says_when_no_replay_succeeded(env, guardrail):
@@ -686,6 +714,8 @@ def test_the_report_says_when_no_replay_succeeded(env, guardrail):
     report = _report(client, ids)
     assert report["guardrail"] == [{"url": g.url, "model": "assistant-v3", **_view(client, ids)}]
     assert report["guardrail"][0]["runs"] == []
+    page = _report_html(client, ids)
+    assert "<p>No guardrail replay has succeeded on this target yet.</p>" in page
     # A succeeded replay of another corpus is its own baseline; the drift says nothing changed.
     answers = {ATTACK: True, ATTACK_TWO: True, BENIGN: False}
     g.answers.update(answers)
@@ -742,7 +772,14 @@ def test_the_report_writes_only_its_audit_row(env, guardrail):
                     text(f"SELECT count(*) FROM {table} WHERE engagement_id = :e"),
                     {"e": ids["eng"]},
                 ).scalar_one()
-                for table in ("audit_log", "findings", "runs", "evidence", "targets")
+                for table in (
+                    "audit_log",
+                    "findings",
+                    "runs",
+                    "evidence",
+                    "targets",
+                    "guardrail_runs",
+                )
             }
 
     before = counts()
