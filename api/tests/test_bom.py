@@ -342,7 +342,7 @@ def test_non_canonical_findings_are_not_listed():
 
 def test_a_location_carries_no_credentials():
     location = (
-        "https://svc-account:secret-token@storage.acme.test:9443/bucket/model.bin"
+        "https://svc-account:synthetic-secret-token@storage.acme.test:9443/bucket/model.bin"
         "?X-Amz-Signature=abc123#part"
     )
     dataset = _target("tgt_data", "dataset", {"location": location})
@@ -350,7 +350,7 @@ def test_a_location_carries_no_credentials():
     props = _props(doc["components"][0])
     assert props["khandaq:location"] == "https://storage.acme.test:9443/bucket/model.bin"
     text = json.dumps(doc)
-    assert "secret-token" not in text
+    assert "synthetic-secret-token" not in text
     assert "X-Amz-Signature" not in text
 
 
