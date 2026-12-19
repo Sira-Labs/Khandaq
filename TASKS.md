@@ -720,6 +720,69 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       of an engagement runs at a time (`AdapterManifest.holds_rate_per_run`, spec 032 §6 and
       spec 045 §8; `test_a_capped_engagement_runs_one_rate_holding_run_at_a_time`). Next in the
       sprint: the harness in the console, then the report.
+- [x] S9-11 — spec 046 the guardrail-regression harness in the console (nightly run of
+      2026-12-18, UTC): `GuardrailPanel` on the engagement page mirrors the read route of
+      spec 045: one block per `agent` target (labelled as in the launcher), each succeeded
+      `guardrail-replay` run newest first with its adapter version, shortened corpus digest,
+      attacks blocked and benign prompts blocked with their rates, a `baseline` badge and the
+      drift against the previous run of the same corpus — the two rate deltas in percentage
+      points and the changed prompt indices by category (`regressed`, `improved`, `new false
+      positives`, `resolved false positives`), or "No prompt changed its verdict." — and the
+      API's `worsened` badge. Decisions: `baseline` and `worsened` are the API's fields, never
+      derived from deltas or counts; a rate is `(rate * 100).toFixed(1)` with `%` and a delta
+      is signed percentage points with one decimal (`0.0 points` when it rounds to zero);
+      prompts appear by index only (the API has no prompt text); an agent target without a run
+      says so rather than being hidden; the guardrail history is keyed on the engagement's
+      final replays (spec 046 §5; the runs panel no longer invalidates `guardrail`); an error
+      is shown per target with the API's message; the
+      panel has no control. Not done: a corpus entry in the console, an alert on `worsened` (the
+      report section arrived with spec 047). The console work is web only; the PR also carries the spec 045
+      review follow-ups in `api/` and `adapters/` (`run_refusal` refuses a lone surrogate in a
+      corpus prompt and a params key collision after sanitising; `runs.storable_params`
+      stores a sanitised copy, U+FFFD for a lone surrogate or a NUL elsewhere in `params`,
+      also on a campaign's params), which touch the run-refusal path and the stored run record and therefore wait
+      for the owner's sign-off (CLAUDE.md, ADR-0018) instead of auto-merge. Next in the
+      sprint: the harness in the exported report. Review follow-up (PR #116):
+      `adapters/guardrail-replay/Makefile`'s
+      `contract-test` target installs PyYAML too — `tests/test_contract.py` imports `yaml`, so
+      collection failed in a clean environment (`make contract-test` in a fresh venv: 32
+      passed). Second review follow-up (CodeRabbit): the guardrail history query is keyed on the
+      engagement's final `guardrail-replay` runs (`finishedReplays`) and is enabled only once the
+      runs query (`useRuns`, shared with the runs panel) has answered, so a replay that finishes
+      always produces a history read that starts after it — also while an earlier read is still
+      in flight, where `invalidateQueries` hands back the same read (spec 046 §5). The runs panel
+      no longer invalidates `guardrail`; the ledger, findings and comparison refresh as before.
+      Third review follow-up (CodeRabbit): a prompt holding a lone surrogate (`"\ud800"`, which
+      JSON allows) made `prompt_sha256` raise `UnicodeEncodeError`, so the request failed as a
+      server error instead of a corpus refusal; both `check_corpus` validators (API and
+      `adapters/guardrail-replay/wrap.py`) now refuse it as not text (spec 045: a prompt must be
+      UTF-8 text).
+      Fourth review follow-up (CodeRabbit): a corpus prompt with a lone surrogate was refused
+      before the run row could be written — `runs.params` is JSONB and cannot hold `"\ud800"`,
+      so the flush raised and no `run.rejected` entry was written. The stored params now replace
+      each lone surrogate with U+FFFD (`runs.storable_params`, `test_a_lone_surrogate_param_is_stored_as_a_replacement_character`);
+      the refusal is still decided on the original params and audited
+      (`test_a_lone_surrogate_prompt_is_refused_and_audited`, Postgres). A failed runs list is
+      now said in the guardrail panel rather than leaving the blocks empty: each block shows
+      `Loading…` while the runs answer is pending, the panel shows the runs error once
+      (`role="alert"`) and reads no history until the runs answer arrives
+      (`shows that the runs list is loading or failed, and reads the history once it arrives`;
+      spec 046 §5–§6).
+      Fifth review follow-up (CodeRabbit): two params keys that differ only in a lone surrogate
+      stored as the same text, the later replacing the earlier (`"\ud800"` and `"\ufffd"` both
+      U+FFFD). `runs.storable_params` now keeps a collision under a numbered key (`"\ufffd (2)"`)
+      at every depth and `runs.param_key_clash` refuses such a request
+      (`test_keys_that_store_alike_are_refused_and_both_kept`, unit and Postgres; spec 045).
+      Sixth review follow-up (GLM-5.4, #116): spec 045/046 said `run_refusal` refuses a lone
+      surrogate in *a params key*, while the code refuses a corpus prompt and a key collision
+      only — a single lone-surrogate key or value is stored as U+FFFD. The spec headers now say
+      so and a test pins it (`test_a_single_lone_surrogate_key_is_stored_as_a_replacement_character`).
+      `storable_params` also replaces U+0000, which JSONB refuses
+      (`test_a_nul_in_params_is_stored_as_a_replacement_character`), and a campaign's params
+      are stored through it too (`campaigns.create_campaign`). CodeRabbit (Major): a corpus
+      prompt holding a NUL would be replayed as the stored U+FFFD copy — both corpus validators
+      (API `guardrail.check_corpus`, adapter `wrap.check_corpus`) now refuse it
+      (`test_a_nul_in_a_prompt_is_refused`); spec 045 says so.
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,

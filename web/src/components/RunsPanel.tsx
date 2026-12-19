@@ -21,6 +21,21 @@ export function runPollInterval(runs: Run[] | undefined): number | false {
   return runs?.some((r) => ACTIVE.has(r.state)) ? RUN_POLL_MS : false;
 }
 
+/** A run that is still queued or running, and so may still change state. */
+export function isActiveRun(run: Pick<Run, "state">): boolean {
+  return ACTIVE.has(run.state);
+}
+
+/** The engagement's runs, shared by the panels that follow them (spec 015, 046): one query, one
+ * poll, whichever panel asks first. */
+export function useRuns(engagementId: string) {
+  return useQuery({
+    queryKey: ["runs", engagementId],
+    queryFn: () => api.listRuns(engagementId),
+    refetchInterval: (query) => runPollInterval(query.state.data),
+  });
+}
+
 export function formatDuration(run: Run): string | null {
   if (!run.started_at || !run.ended_at) return null;
   const seconds = Math.max(0, Math.round((Date.parse(run.ended_at) - Date.parse(run.started_at)) / 1000));
@@ -36,16 +51,13 @@ export function formatTime(iso: string | undefined): string {
 
 export function RunsPanel({ engagementId }: { engagementId: string }) {
   const qc = useQueryClient();
-  const runs = useQuery({
-    queryKey: ["runs", engagementId],
-    queryFn: () => api.listRuns(engagementId),
-    refetchInterval: (query) => runPollInterval(query.state.data),
-  });
+  const runs = useRuns(engagementId);
 
   // A run reaching a final state sealed evidence and stored findings: refresh what shows them.
   // The gate is "a final run this panel has not yet seen as final", not "an active run left the
   // active set": a quick run can be final in the first response after its creation. The first
   // load of an engagement only records what is already final, so mounting refetches nothing.
+  // The guardrail history keys itself on the final replays (spec 046) and needs no invalidation.
   const settled = useRef<{ engagementId: string; ids: Set<string> } | null>(null);
   useEffect(() => {
     if (!runs.data) return;

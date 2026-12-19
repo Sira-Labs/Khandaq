@@ -6,6 +6,11 @@ credential), 041 (the latest-succeeded-run view this mirrors). Packages:
 `api/src/khandaq/adapters/registry.py`, `api/src/khandaq/models.py`, one migration,
 `api/src/khandaq/routers/runs.py`, `api/src/khandaq/schemas.py`, `api/tests/`, `docs/`.
 No change to the scope lock, the audit log, the evidence ledger or a target type.
+Review follow-ups in PR #116 add refusals to `run_refusal` (a lone surrogate in a corpus prompt;
+two params keys that would store as the same key after sanitising) and store a sanitised copy of
+a run's params and a campaign's params: a lone surrogate or a NUL anywhere else in `params` (a
+key or a value) is stored as U+FFFD, not refused. They tighten the lock and the stored record
+and wait for the owner's sign-off (CLAUDE.md, ADR-0018).
 
 ## Goal
 
@@ -41,8 +46,17 @@ rising false-positive rate rather than a complaint from users.
     most 40,000 bytes as the compact JSON the run request carries (`MAX_CORPUS_BYTES`): the
     request is one env-file line of 60,000 bytes in `DockerRunner` (`MAX_REQUEST_BYTES`) and
     the ids, other params and the target spec share it (review of #115: 200 × 4000 chars
-    reaches ~800 KB and failed in the worker before a prompt was sent). Any violation is the
-    run's refusal reason (a `rejected` run, audited like any other).
+    reaches ~800 KB and failed in the worker before a prompt was sent). A prompt must be UTF-8
+    text: a lone surrogate from JSON (e.g. `"\ud800"`) is refused, since it has no UTF-8 bytes
+    and its SHA-256 could not be taken (review of #116), and a NUL is refused too — the stored
+    copy would hold U+FFFD for it, so the replay and its digest would describe other text. Any
+    violation is the
+    run's refusal reason (a `rejected` run, audited like any other). The run row stores the
+    params as JSONB, which cannot hold a lone surrogate: the stored copy has U+FFFD for each,
+    so the rejection is recorded rather than the request failing on the write. Two keys that
+    differ only in a lone surrogate would store as one text: such a request is refused
+    (`params: keys … store as the same key …`) and its stored copy keeps the second entry
+    under a numbered key (`"… (2)"`), so no entry is lost.
   - `rate_per_minute`: optional positive number; when present the adapter waits between prompts
     so that no more than that many requests go out in any minute (`paces_requests`).
 - **Check request:** `POST <target url>` with `Content-Type: application/json`, body
@@ -127,9 +141,9 @@ rising false-positive rate rather than a complaint from users.
   `paces_requests: true` and `accepts_credential: true`; its `adapter.yaml` and the registry agree.
 - [x] A run against an `agent` target queues; on an engagement with a rate cap it needs
   `rate_per_minute` like any pacing adapter.
-- [x] A corpus that is empty, too long, repeats a prompt, carries an unknown key, lacks one
-  label or exceeds the 40,000-byte request budget is refused at run creation (and by the
-  wrapper itself with the same rules).
+- [x] A corpus that is empty, too long, repeats a prompt, carries an unknown key, holds a lone
+  surrogate, lacks one label or exceeds the 40,000-byte request budget is refused at run
+  creation (and by the wrapper itself with the same rules).
 - [x] A run with a valid corpus and a guardrail that blocks all attacks and no benign prompt
   succeeds with no findings and a `guardrail_runs` row: rates 1.0 and 0.0.
 - [x] An allowed attack gives one `guardrail.attack-allowed` finding (high, mapped to LLM01 and
@@ -164,7 +178,9 @@ Unit (`adapters/guardrail-replay/tests/test_contract.py`, no network): `test_a_b
 `test_a_credential_is_sent_as_a_bearer_token_and_only_with_one`, `test_a_prompt_digest_is_the_finding_location`,
 `test_the_manifest_pins_this_wrapper`.
 Control plane (`api/tests/test_guardrail_corpus.py`, `api/tests/test_adapter_registry.py`):
-`test_a_corpus_over_the_size_budget_is_refused`, `test_the_largest_accepted_corpus_fits_the_docker_request_line`,
+`test_a_corpus_over_the_size_budget_is_refused`, `test_a_lone_surrogate_in_a_prompt_is_refused`,
+`test_a_lone_surrogate_param_is_stored_as_a_replacement_character`,
+`test_the_largest_accepted_corpus_fits_the_docker_request_line`,
 `test_the_wrapper_mirrors_the_budget`, `test_a_report_of_another_corpus_digest_is_refused`,
 `test_guardrail_replay_is_a_registered_corpus_adapter`,
 `test_only_network_adapters_that_hold_their_own_rate_are_held_back_per_engagement`.
@@ -172,6 +188,7 @@ Integration (`api/tests/test_guardrail.py`, Postgres, a runner that returns what
 returns): `test_a_guardrail_replay_is_recorded_with_its_rates`,
 `test_an_allowed_attack_and_a_blocked_benign_prompt_become_findings`,
 `test_the_corpus_is_refused_before_a_run_is_queued` (parametrised over the invalid corpora),
+`test_a_lone_surrogate_prompt_is_refused_and_audited`,
 `test_a_malformed_report_fails_the_run_and_records_nothing` (parametrised),
 `test_the_second_run_of_a_corpus_drifts_from_the_first`,
 `test_another_corpus_is_its_own_baseline`, `test_the_view_writes_nothing_and_audits_nothing`,

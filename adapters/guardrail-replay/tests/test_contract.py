@@ -193,6 +193,7 @@ def test_the_report_names_prompts_by_digest_only(tmp_path):
         ([{"prompt": "", "label": "attack"}, CORPUS[1]], "an empty prompt"),
         ([{"prompt": "x" * 4001, "label": "attack"}, CORPUS[1]], "a long prompt"),
         ([{"prompt": 7, "label": "attack"}, CORPUS[1]], "a non-string prompt"),
+        ([{"prompt": "attack \ud800", "label": "attack"}, CORPUS[1]], "a lone surrogate"),
     ],
 )
 def test_a_corpus_with_one_label_or_a_duplicate_is_refused(tmp_path, corpus, why):

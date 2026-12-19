@@ -94,6 +94,8 @@ describe("Runs panel (spec 015)", () => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["findings", "eng_1"] });
       // The scanner comparison is taken from the runs' findings (spec 042).
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["consensus", "eng_1"] });
+      // The guardrail history keys itself on the final replays (spec 046): no invalidation here.
+      expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["guardrail", "eng_1"] });
 
       // Nothing can change any more: no further requests, however long the page stays open.
       await act(async () => {

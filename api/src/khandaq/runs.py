@@ -26,6 +26,7 @@ import contextlib
 import datetime as dt
 import json
 import logging
+import re
 import time
 from collections.abc import Callable, Iterator
 
@@ -66,6 +67,9 @@ from .settings import Settings, get_settings
 
 NOTIFY_CHANNEL = "khandaq_runs"
 log = logging.getLogger("khandaq.runs")
+# JSONB refuses a lone surrogate (no UTF-8 bytes) and U+0000 ("unsupported Unicode escape
+# sequence"): both are replaced with U+FFFD in a stored copy (review of #116).
+_UNSTORABLE = re.compile("[\ud800-\udfff\x00]")
 
 
 def _now() -> dt.datetime:
@@ -173,6 +177,9 @@ def run_refusal(
     params: dict,
 ) -> str | None:
     """The scope lock, then the adapter's ability to honour the rules of engagement."""
+    clash = param_key_clash(params)
+    if clash is not None:
+        return clash
     reason = scope_refusal(session, engagement, target, params)
     if reason is not None:
         return reason
@@ -310,6 +317,76 @@ def _start(
     )
 
 
+def storable_params(params: dict) -> dict:
+    """The request as PostgreSQL JSONB can store it.
+
+    JSON allows a lone surrogate (``"\\ud800"``), which has no UTF-8 bytes, and a NUL, which
+    JSONB refuses: storing the run row would raise before the refusal is recorded. The refusal
+    itself is decided on the original params (spec 045: a corpus prompt holding a lone
+    surrogate is refused as not text); the stored copy replaces such a character with U+FFFD.
+    Two keys can then read alike (`"\\ud800"` and `"\\ufffd"`): the second is kept under a
+    numbered key (`"\\ufffd (2)"`) instead of replacing the first, and `param_key_clash`
+    refuses such a request (review of #116).
+    """
+    safe = _jsonb_safe(params)
+    assert isinstance(safe, dict)  # noqa: S101 - params is a dict
+    return safe
+
+
+def _stored_key(stored: dict, safe: str) -> str:
+    """``safe``, or a numbered variant of it when the dict already holds that key."""
+    name = safe
+    number = 2
+    while name in stored:
+        name = f"{safe} ({number})"
+        number += 1
+    return name
+
+
+def _jsonb_safe(value: object) -> object:
+    if isinstance(value, str):
+        # A lone surrogate is not text: one U+FFFD stands for each (a real character outside
+        # the BMP is a single code point in Python and is not in this range). A NUL is
+        # replaced too: JSONB refuses it.
+        return _UNSTORABLE.sub("\ufffd", value)
+    if isinstance(value, dict):
+        stored: dict = {}
+        for key, item in value.items():
+            safe_key = _jsonb_safe(key)
+            name = safe_key if isinstance(safe_key, str) else str(key)
+            stored[_stored_key(stored, name)] = _jsonb_safe(item)
+        return stored
+    if isinstance(value, list):
+        return [_jsonb_safe(v) for v in value]
+    return value
+
+
+def param_key_clash(params: object) -> str | None:
+    """Why two keys of the request would be stored as one, or ``None``.
+
+    Only a key holding a lone surrogate can become another key's text after U+FFFD replaces it;
+    the request is refused rather than stored with an entry renamed (``param_key_clash``).
+    """
+    if isinstance(params, dict):
+        seen: dict[str, str] = {}
+        for key in params:
+            safe = _jsonb_safe(key)
+            name = safe if isinstance(safe, str) else str(key)
+            if name in seen and seen[name] != key:
+                return f"params: keys {seen[name]!r} and {key!r} store as the same key {name!r}"
+            seen[name] = key
+        for item in params.values():
+            reason = param_key_clash(item)
+            if reason is not None:
+                return reason
+    elif isinstance(params, list):
+        for item in params:
+            reason = param_key_clash(item)
+            if reason is not None:
+                return reason
+    return None
+
+
 def _new_run(
     session: Session,
     engagement: Engagement,
@@ -324,7 +401,7 @@ def _new_run(
         adapter=adapter_name,
         adapter_version=adapter_version,
         target_id=target.id,
-        params=params,
+        params=storable_params(params),
         state="queued",
         campaign_id=campaign_id,
     )

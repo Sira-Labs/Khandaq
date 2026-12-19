@@ -19,7 +19,7 @@ from . import audit
 from .adapters import get_manifest
 from .deps import EngagementAccess
 from .models import Campaign, Engagement, Run, Target, User
-from .runs import queue_run, run_refusal
+from .runs import queue_run, run_refusal, storable_params
 from .schemas import CampaignCreate, CampaignUpdate
 from .settings import get_settings
 
@@ -90,7 +90,7 @@ def create_campaign(access: EngagementAccess, body: CampaignCreate) -> Campaign:
         name=body.name,
         adapter=body.adapter,
         target_id=target.id,
-        params=body.params,
+        params=storable_params(body.params),
         interval_minutes=body.interval_minutes,
         enabled=True,
         next_run_at=start,

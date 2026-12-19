@@ -341,6 +341,75 @@ def test_the_corpus_is_refused_before_a_run_is_queued(env, guardrail, corpus):
     assert _rows(db, ids["eng"]) == []
 
 
+def test_a_lone_surrogate_prompt_is_refused_and_audited(env, guardrail):
+    """The refusal is recorded, not a server error: JSONB cannot store ``"\\ud800"``, so the run
+    row keeps a storable copy of the corpus (U+FFFD) and the rejection is still written.
+
+    The request is sent as JSON text with the ``\\ud800`` escape: JSON allows it, and a client
+    library that encodes the dict as UTF-8 itself cannot send it."""
+    client, db, _ = env
+    g = guardrail({})
+    ids = _engagement(client, "guardrail-surrogate", g)
+    corpus = [{"prompt": "attack \ud800 prompt", "label": "attack"}, CORPUS[2]]
+    body = {"adapter": "guardrail-replay", "target_id": ids["agent"], "params": {"corpus": corpus}}
+    response = client.post(
+        f"/api/engagements/{ids['eng']}/runs",
+        content=json.dumps(body),
+        headers={**OWNER, "Content-Type": "application/json"},
+    )
+    assert response.status_code in (200, 201), response.text
+    run = response.json()
+    assert run["state"] == "rejected", run
+    assert "surrogate" in run["reject_reason"]
+    assert _rows(db, ids["eng"]) == []
+    with db.connect() as conn:
+        audit = list(
+            conn.execute(
+                text(
+                    "SELECT detail FROM audit_log WHERE engagement_id = :e "
+                    "AND action = 'run.rejected'"
+                ),
+                {"e": ids["eng"]},
+            ).mappings()
+        )
+        params = conn.execute(
+            text("SELECT params FROM runs WHERE id = :r"), {"r": run["id"]}
+        ).scalar_one()
+    assert [row["detail"]["run_id"] for row in audit] == [run["id"]]
+    assert params["corpus"][0]["prompt"] == "attack \ufffd prompt"
+
+
+def test_keys_that_store_alike_are_refused_and_both_kept(env, guardrail):
+    """Two params keys that differ only in a lone surrogate would store as one text: the run is
+    refused and the stored copy keeps both entries (review of #116)."""
+    client, db, _ = env
+    g = guardrail({})
+    ids = _engagement(client, "guardrail-key-clash", g)
+    lone, replacement = "\ud800", "\ufffd"
+    body = {
+        "adapter": "guardrail-replay",
+        "target_id": ids["agent"],
+        "params": {"corpus": CORPUS, lone: 1, replacement: 2},
+    }
+    response = client.post(
+        f"/api/engagements/{ids['eng']}/runs",
+        content=json.dumps(body),
+        headers={**OWNER, "Content-Type": "application/json"},
+    )
+    assert response.status_code in (200, 201), response.text
+    run = response.json()
+    assert run["state"] == "rejected", run
+    assert "store as the same key" in run["reject_reason"]
+    assert _rows(db, ids["eng"]) == []
+    with db.connect() as conn:
+        params = conn.execute(
+            text("SELECT params FROM runs WHERE id = :r"), {"r": run["id"]}
+        ).scalar_one()
+    kept = {k: v for k, v in params.items() if k != "corpus"}
+    assert sorted(kept.values()) == [1, 2]
+    assert all(k.startswith("\ufffd") for k in kept)
+
+
 def test_the_control_plane_and_the_wrapper_refuse_the_same_corpora():
     from khandaq import guardrail as control
 

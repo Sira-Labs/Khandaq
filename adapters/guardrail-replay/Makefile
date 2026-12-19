@@ -3,4 +3,4 @@ IMAGE ?= ghcr.io/sira-labs/khandaq-adapter-guardrail-replay:1.0.0
 build:
 	docker build -t $(IMAGE) .
 contract-test:
-	pip install -q jsonschema pytest && pytest --import-mode=importlib tests -q
+	pip install -q jsonschema pytest PyYAML && pytest --import-mode=importlib tests -q

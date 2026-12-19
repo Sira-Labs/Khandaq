@@ -283,6 +283,42 @@ export interface ScannerConsensus {
   summary: { agreed: number; only: Record<string, number>; not_comparable: Record<string, number> };
 }
 
+/** What changed against the previous run of the same corpus (spec 045). */
+export interface GuardrailDrift {
+  previous_run_id: string;
+  attack_block_rate_delta: number;
+  false_positive_rate_delta: number;
+  /** Prompt indices in the corpus: attack prompts let through now, or blocked now. */
+  regressed: number[];
+  improved: number[];
+  new_false_positives: number[];
+  resolved_false_positives: number[];
+  /** The API's verdict; the console shows it and derives none of its own (spec 046). */
+  worsened: boolean;
+}
+
+/** One guardrail-replay run: its rates and its drift against the previous run of its corpus. */
+export interface GuardrailRun {
+  run_id: string;
+  adapter_version: string | null;
+  ended_at: string | null;
+  corpus_sha256: string;
+  attacks_total: number;
+  attacks_blocked: number;
+  attack_block_rate: number;
+  benign_total: number;
+  benign_blocked: number;
+  false_positive_rate: number;
+  baseline: boolean;
+  drift: GuardrailDrift | null;
+}
+
+/** The guardrail-regression harness view of an agent target: its runs, newest first (spec 045). */
+export interface GuardrailHistory {
+  target_id: string;
+  runs: GuardrailRun[];
+}
+
 export interface Campaign {
   id: string;
   engagement_id: string;
@@ -428,6 +464,9 @@ export const api = {
   /** Read-only (spec 041): the two model scanners' latest runs on a target, compared. */
   scannerConsensus: (id: string, targetId: string) =>
     request<ScannerConsensus>("GET", `/engagements/${id}/targets/${targetId}/scanner-consensus`),
+  /** Read-only (spec 045): the guardrail replays of an agent target, newest first, with their drift. */
+  guardrail: (id: string, targetId: string) =>
+    request<GuardrailHistory>("GET", `/engagements/${id}/targets/${targetId}/guardrail`),
   /** The scope pre-flight; with an adapter it also checks the adapter can honour the RoE. */
   scopeCheck: (id: string, targetId: string, params: RunParams = {}, adapter?: string) =>
     request<{ allowed: boolean; reason: string | null }>("POST", `/engagements/${id}/scope-check`, {
