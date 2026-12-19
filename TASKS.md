@@ -861,10 +861,21 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       surrogates, token counts are held to the 32-bit range, `status.code` must be an integer,
       NaN/Infinity and the decoder's integer limit are 422, collections that are not lists are
       refused, DB timestamps are normalised to UTC before arithmetic, and a downgrade refuses
-      while an import record alone exists. Tests: `api/tests/test_traces.py` (30 cases incl. 13
-      malformed-span variants), migration `0017` in `test_migrations.py`, revision and table list
-      in `test_schema.py`. Next: the console view (spec 050), then the remaining "not done"
-      follow-ups of spec 045/047 and sprint 11.
+      while an import record alone exists. Hermes reviews of #119 (both: 1 blocking) addressed:
+      the import is inserted in chunks of at most 1,000 spans per statement (a statement binds
+      16 parameters per span and allows 65,535, so more than 4,095 kept spans failed with a
+      500), `GET …/traces` groups in SQL instead of loading every span, a digit string of more
+      than 20 digits, an attribute without a value object (the key is not echoed: it may hold
+      a lone surrogate) and a body nested deep enough to raise `RecursionError` are 422, a
+      malformed `observations` beside a `traces` list is refused, and the timeline's tie-break
+      columns sort with `COLLATE "C"` as the Python merge does. Tests: `api/tests/test_traces.py`
+      (31 cases incl. 16 malformed-span variants and an import of 4,100 spans), migration `0017`
+      in `test_migrations.py`, revision and table list in `test_schema.py`. Open follow-up
+      (TASKS): a `limit` on `GET …/traces` needs a spec change. Next: the console view (spec
+      050), then the remaining "not done" follow-ups of spec 045/047 and sprint 11.
+- [ ] S10-1 follow-up — **a `limit` for `GET /api/engagements/{id}/traces`** (from the Hermes
+      review of #119): the route lists every trace of the engagement with no pagination; spec
+      049 has to name the query parameter (1..500, default 200), then the route and its test.
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 

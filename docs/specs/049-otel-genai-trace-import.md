@@ -126,6 +126,9 @@ into Khandaq.
    idempotent: the insert is conflict-aware (`ON CONFLICT DO NOTHING`), so a span already stored
    for the engagement — even by a concurrent import — is counted in `spans_duplicate` and its
    stored row is unchanged (first import wins). `spans_stored + spans_duplicate = spans_kept`.
+   An import is inserted in chunks of at most 1,000 spans per statement — a row binds 16
+   parameters and PostgreSQL allows 65,535 per statement — in the same transaction, so an
+   export under the 2,000,000-byte limit with more than 4,095 kept spans is still one `201`.
 5. **Tenancy.** Every query is scoped to the engagement of the path; a trace of another
    engagement is 404 on the trace route and absent everywhere else. Reading is for any member;
    importing needs `owner` or `operator` (403 otherwise). No route edits or deletes a span.
@@ -172,6 +175,7 @@ Unit / integration (`api/tests/test_traces.py`, Postgres; synthetic traces only)
 `test_a_langfuse_trace_is_imported_from_its_generations`,
 `test_a_langfuse_export_of_several_traces_is_imported`,
 `test_reimporting_an_export_stores_no_span_twice`,
+`test_an_import_of_more_than_4095_spans_is_stored_in_chunks`,
 `test_a_malformed_genai_span_refuses_the_whole_import`,
 `test_an_export_that_is_neither_otel_nor_langfuse_is_refused`,
 `test_an_import_above_the_size_limit_is_refused`,

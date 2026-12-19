@@ -398,6 +398,37 @@ def test_reimporting_an_export_stores_no_span_twice(env):
     assert imports == 2 and rows == 2
 
 
+def test_an_import_of_more_than_4095_spans_is_stored_in_chunks(env):
+    """A multi-row INSERT binds 16 parameters per span and a statement allows 65,535: an export
+    well under the size limit with more than 4,095 kept spans is still one 201 (spec 049)."""
+    client, db = env
+    eng = _engagement(client, db, "many-spans")
+    spans = [
+        {
+            "traceId": f"{index:032x}",
+            "spanId": f"{index:016x}",
+            "name": "chat",
+            "startTimeUnixNano": _ns("2026-12-19T10:00:00+00:00"),
+            "endTimeUnixNano": _ns("2026-12-19T10:00:01+00:00"),
+            "attributes": [{"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}}],
+        }
+        for index in range(1, 4_101)
+    ]
+    body = _body({"resourceSpans": [{"scopeSpans": [{"spans": spans}]}]})
+    assert len(body) < 2_000_000
+    r = _import(client, eng, body)
+    assert r.status_code == 201, r.text
+    out = r.json()
+    assert (out["spans_kept"], out["spans_stored"], out["spans_duplicate"]) == (4_100, 4_100, 0)
+    with db.begin() as conn:
+        assert (
+            conn.execute(
+                text("SELECT count(*) FROM incident_spans WHERE engagement_id = :e"), {"e": eng}
+            ).scalar_one()
+            == 4_100
+        )
+
+
 MALFORMED = {
     "bad traceId": lambda span: span.update(traceId="zz" * 16),
     "end before start": lambda span: span.update(endTimeUnixNano=_ns("2026-12-19T09:00:00+00:00")),
@@ -418,6 +449,13 @@ MALFORMED = {
     "NUL in name": lambda span: span.update(name="chat \x00 gpt"),
     "lone surrogate in name": lambda span: span.update(name="chat \ud800"),
     "superscript nanos": lambda span: span.update(startTimeUnixNano="\u00b2"),
+    "5,000-digit nanos": lambda span: span.update(startTimeUnixNano="1" * 5_000),
+    "5,000-digit tokens": lambda span: span["attributes"].append(
+        {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "9" * 5_000}}
+    ),
+    "lone surrogate in an attribute key": lambda span: span["attributes"].append(
+        {"key": "gen_ai.\ud800", "value": "not an object"}
+    ),
 }
 
 
@@ -493,6 +531,12 @@ def test_an_export_that_is_neither_otel_nor_langfuse_is_refused(env):
     # observations: null beside a traces list is a traces list, not a single empty trace.
     listed = {"traces": [], "observations": None}
     assert _import(client, eng, listed).status_code == 201
+    # A malformed observations beside a traces list is refused, not ignored.
+    assert _import(client, eng, {"traces": [], "observations": "x"}).status_code == 422
+    assert _import(client, eng, {"traces": [], "observations": {}}).status_code == 422
+    # A body nested deep enough to exhaust the stack is not JSON we accept.
+    deep = b'{"resourceSpans": [], "x": ' + b"[" * 100_000 + b"]" * 100_000 + b"}"
+    assert _import(client, eng, deep).status_code == 422
     with db.begin() as conn:
         assert (
             conn.execute(

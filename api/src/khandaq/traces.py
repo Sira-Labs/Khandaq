@@ -39,6 +39,9 @@ MAX_MODEL_CHARS = 200
 MAX_ID_CHARS = 128
 # The range of the Integer columns the token counts are stored in.
 MAX_TOKEN_COUNT = 2_147_483_647
+# Most spans one INSERT statement carries. A row binds 16 parameters and a PostgreSQL
+# statement has room for 65,535, so more than 4,095 rows in one statement fail.
+SPAN_INSERT_CHUNK = 1_000
 HEX = frozenset("0123456789abcdef")
 
 
@@ -167,13 +170,14 @@ def _optional_text(value: Any, where: str, what: str, limit: int) -> str | None:
 
 
 def _decimal(value: Any) -> int | None:
-    """The integer of an int or an ASCII decimal string; ``None`` for anything else (``1.0``,
-    ``True``, a superscript digit, a float)."""
+    """The integer of an int or an ASCII decimal string of at most 20 digits; ``None`` for
+    anything else (``1.0``, ``True``, a superscript digit, a float, a 5,000-digit string that
+    ``int()`` would refuse)."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
         return value
-    if isinstance(value, str) and value.isascii() and value.isdigit():
+    if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 20:
         return int(value)
     return None
 
@@ -182,7 +186,6 @@ def _hex_id(value: Any, where: str, what: str, length: int) -> str:
     if (
         not isinstance(value, str)
         or len(value) != length
-        or not value
         or any(c not in HEX for c in value.lower())
     ):
         raise TraceImportError(f"{where}: {what} must be {length} hex chars")
@@ -239,12 +242,13 @@ def _otel_attributes(span: dict, where: str) -> dict[str, dict]:
     if not isinstance(raw, list):
         raise TraceImportError(f"{where}: attributes must be a list")
     indexed: dict[str, dict] = {}
-    for item in raw:
+    for index, item in enumerate(raw):
         if not isinstance(item, dict) or not isinstance(item.get("key"), str):
-            raise TraceImportError(f"{where}: an attribute is not a {{key, value}} object")
+            raise TraceImportError(f"{where}: attribute {index} is not a {{key, value}} object")
         value = item.get("value")
         if value is not None and not isinstance(value, dict):
-            raise TraceImportError(f"{where}: attribute {item['key']} has no value object")
+            # The key is not echoed: it may hold a lone surrogate, which no message can carry.
+            raise TraceImportError(f"{where}: attribute {index} has no value object")
         indexed[item["key"]] = value or {}
     return indexed
 
@@ -364,7 +368,10 @@ def _langfuse_usage(usage: Any, where: str) -> tuple[int | None, int | None]:
 
 
 def _langfuse_traces(payload: dict) -> list[dict]:
-    if isinstance(payload.get("observations"), list):
+    observations = payload.get("observations")
+    if observations is not None:
+        if not isinstance(observations, list):
+            raise TraceImportError("export.observations must be a list")
         return [payload]
     traces = payload.get("traces")
     if not isinstance(traces, list):
@@ -446,9 +453,10 @@ def parse_export(raw: bytes) -> Export:
         raise TraceImportError(f"the import is above {MAX_IMPORT_BYTES:,} bytes")
     try:
         # parse_constant refuses NaN/Infinity (not JSON); ValueError also catches the decoder's
-        # integer-digit limit on a very long number.
+        # integer-digit limit on a very long number; RecursionError a body nested deep enough
+        # to run out of stack.
         payload = json.loads(raw.decode("utf-8"), parse_constant=_non_json_constant)
-    except (UnicodeDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise TraceImportError(f"the import body is not JSON: {exc}") from exc
     if not isinstance(payload, dict):
         raise TraceImportError("not an OTLP JSON or Langfuse trace export")
@@ -498,7 +506,9 @@ def store(session: Session, engagement_id: str, user: User, export: Export) -> T
     session.add(row)
     session.flush()  # the import's id, for the spans' foreign key
     stored = 0
-    if export.spans:
+    # In chunks: one statement cannot bind more than 65,535 parameters (4,095 spans of 16).
+    for start in range(0, len(export.spans), SPAN_INSERT_CHUNK):
+        chunk = export.spans[start : start + SPAN_INSERT_CHUNK]
         result = session.execute(
             pg_insert(IncidentSpan)
             .values(
@@ -521,13 +531,13 @@ def store(session: Session, engagement_id: str, user: User, export: Export) -> T
                         "output_tokens": span.output_tokens,
                         "content_sha256": span.content_sha256,
                     }
-                    for span in export.spans
+                    for span in chunk
                 ]
             )
             .on_conflict_do_nothing(constraint="uq_incident_spans_trace_span")
             .returning(IncidentSpan.id)
         )
-        stored = len(result.scalars().all())
+        stored += len(result.scalars().all())
     row.spans_stored = stored
     row.spans_duplicate = export.spans_kept - stored
     session.flush()
@@ -586,29 +596,35 @@ def _entry(row: IncidentSpan) -> SpanEntry:
 
 
 def trace_summaries(session: Session, engagement_id: str) -> list[TraceSummary]:
-    """The engagement's traces, newest ``last_ended_at`` first, read from the stored spans."""
-    rows = session.scalars(
-        select(IncidentSpan).where(IncidentSpan.engagement_id == engagement_id)
-    ).all()
-    grouped: dict[str, list[IncidentSpan]] = {}
-    for row in rows:
-        grouped.setdefault(row.trace_id, []).append(row)
-    summaries: list[TraceSummary] = []
-    for trace_id, spans in grouped.items():
-        inputs = [s.input_tokens for s in spans if s.input_tokens is not None]
-        outputs = [s.output_tokens for s in spans if s.output_tokens is not None]
-        summaries.append(
-            TraceSummary(
-                trace_id=trace_id,
-                spans=len(spans),
-                first_started_at=min(_to_utc(s.started_at) for s in spans),
-                last_ended_at=max(_to_utc(s.ended_at) for s in spans),
-                models=sorted({s.model for s in spans if s.model}),
-                error_spans=sum(1 for s in spans if s.status == "error"),
-                input_tokens=sum(inputs) if inputs else None,
-                output_tokens=sum(outputs) if outputs else None,
-            )
+    """The engagement's traces, newest ``last_ended_at`` first, grouped in the database: no
+    span row is loaded to count it (spec 049)."""
+    rows = session.execute(
+        select(
+            IncidentSpan.trace_id,
+            func.count().label("spans"),
+            func.min(IncidentSpan.started_at).label("first_started_at"),
+            func.max(IncidentSpan.ended_at).label("last_ended_at"),
+            func.array_agg(func.distinct(IncidentSpan.model)).label("models"),
+            func.count().filter(IncidentSpan.status == "error").label("error_spans"),
+            func.sum(IncidentSpan.input_tokens).label("input_tokens"),
+            func.sum(IncidentSpan.output_tokens).label("output_tokens"),
         )
+        .where(IncidentSpan.engagement_id == engagement_id)
+        .group_by(IncidentSpan.trace_id)
+    ).all()
+    summaries = [
+        TraceSummary(
+            trace_id=row.trace_id,
+            spans=row.spans,
+            first_started_at=_to_utc(row.first_started_at),
+            last_ended_at=_to_utc(row.last_ended_at),
+            models=sorted(m for m in (row.models or []) if m),
+            error_spans=row.error_spans,
+            input_tokens=row.input_tokens,
+            output_tokens=row.output_tokens,
+        )
+        for row in rows
+    ]
     summaries.sort(key=lambda s: (s.last_ended_at, s.trace_id), reverse=True)
     return summaries
 
@@ -661,7 +677,9 @@ def timeline(
             finding_stmt = finding_stmt.where(at_expr >= since)
         if until is not None:
             finding_stmt = finding_stmt.where(at_expr <= until)
-        finding_stmt = finding_stmt.order_by(at_expr, Finding.id).limit(limit + 1)
+        # The tie-break columns sort by code point, as the merge in Python does, whatever the
+        # database's collation is.
+        finding_stmt = finding_stmt.order_by(at_expr, Finding.id.collate("C")).limit(limit + 1)
         for row in session.execute(finding_stmt).all():
             candidates.append(
                 TimelineEntry(
@@ -683,7 +701,9 @@ def timeline(
     if trace_id is not None:
         span_stmt = span_stmt.where(IncidentSpan.trace_id == trace_id)
     span_stmt = span_stmt.order_by(
-        IncidentSpan.started_at, IncidentSpan.span_id, IncidentSpan.trace_id
+        IncidentSpan.started_at,
+        IncidentSpan.span_id.collate("C"),
+        IncidentSpan.trace_id.collate("C"),
     ).limit(limit + 1)
     for span_row in session.scalars(span_stmt).all():
         started_at, ended_at = _to_utc(span_row.started_at), _to_utc(span_row.ended_at)
