@@ -57,6 +57,8 @@ actually runs. The other replays a corpus against the guardrail endpoint the cli
 
 - The image `khandaq-adapter-guardrail-replay:1.0.0` must be added to the `release.yml` matrix,
   which a nightly run does not edit: an `Owner:` line in `TASKS.md`.
+  (Resolved 2026-12-19: the matrix entry was added by a nightly run. ADR-0018 keeps a run from
+  workflow permissions, not from the list of images the release builds.)
 - The console, the exported report and an alert on `worsened` are not in spec 045; they follow
   as their own stories.
 - A corpus lives in the run's params, so a campaign can re-run the same corpus; storing a corpus
