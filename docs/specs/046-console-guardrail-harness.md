@@ -2,7 +2,13 @@
 
 Sprint 9, story S9-11. Depends on: 045 (the harness in the API: the `guardrail-replay` run, the
 `guardrail_runs` row and the read route with its drift), 042 (the read-only comparison panel this
-mirrors), 015 (the runs panel). Packages: `web/src/`, `docs/`. No API change.
+mirrors), 015 (the runs panel). Packages: `web/src/`, `docs/`, plus the spec 045 review
+follow-ups the pull request carries in `api/` and `adapters/` (no new route, field or schema):
+a corpus prompt or params key holding a lone surrogate and a params key collision after
+sanitising are refused in `run_refusal`, and a run's stored params are a sanitised copy
+(`runs.storable_params`). Those follow-ups touch the run-refusal path and the stored run
+record, so the pull request waits for the owner's sign-off instead of auto-merge
+(CLAUDE.md, ADR-0018); the console work itself changes no API.
 
 ## Goal
 

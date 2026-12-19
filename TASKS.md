@@ -687,8 +687,13 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       says so rather than being hidden; a finished run invalidates the `guardrail` query as it
       does the comparison (spec 042); an error is shown per target with the API's message; the
       panel has no control. Not done: the report section (next), a corpus entry in the console,
-      an alert on `worsened`. Web only; no API change. Next in the sprint: the harness in the
-      exported report. Review follow-up (PR #116): `adapters/guardrail-replay/Makefile`'s
+      an alert on `worsened`. The console work is web only; the PR also carries the spec 045
+      review follow-ups in `api/` and `adapters/` (`run_refusal` refuses a lone surrogate and
+      a params key collision after sanitising; `runs.storable_params` stores a sanitised
+      copy), which touch the run-refusal path and the stored run record and therefore wait
+      for the owner's sign-off (CLAUDE.md, ADR-0018) instead of auto-merge. Next in the
+      sprint: the harness in the exported report. Review follow-up (PR #116):
+      `adapters/guardrail-replay/Makefile`'s
       `contract-test` target installs PyYAML too — `tests/test_contract.py` imports `yaml`, so
       collection failed in a clean environment (`make contract-test` in a fresh venv: 32
       passed). Second review follow-up (CodeRabbit): the guardrail history query is keyed on the
