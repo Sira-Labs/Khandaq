@@ -6,10 +6,11 @@ credential), 041 (the latest-succeeded-run view this mirrors). Packages:
 `api/src/khandaq/adapters/registry.py`, `api/src/khandaq/models.py`, one migration,
 `api/src/khandaq/routers/runs.py`, `api/src/khandaq/schemas.py`, `api/tests/`, `docs/`.
 No change to the scope lock, the audit log, the evidence ledger or a target type.
-Review follow-ups in PR #116 add refusals to `run_refusal` (a lone surrogate in a corpus prompt
-or a params key, a params key collision after sanitising) and store a sanitised copy of a run's
-params; they tighten the lock and the stored record and wait for the owner's sign-off
-(CLAUDE.md, ADR-0018).
+Review follow-ups in PR #116 add refusals to `run_refusal` (a lone surrogate in a corpus prompt;
+two params keys that would store as the same key after sanitising) and store a sanitised copy of
+a run's params and a campaign's params: a lone surrogate or a NUL anywhere else in `params` (a
+key or a value) is stored as U+FFFD, not refused. They tighten the lock and the stored record
+and wait for the owner's sign-off (CLAUDE.md, ADR-0018).
 
 ## Goal
 

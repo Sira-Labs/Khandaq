@@ -688,9 +688,10 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       does the comparison (spec 042); an error is shown per target with the API's message; the
       panel has no control. Not done: the report section (next), a corpus entry in the console,
       an alert on `worsened`. The console work is web only; the PR also carries the spec 045
-      review follow-ups in `api/` and `adapters/` (`run_refusal` refuses a lone surrogate and
-      a params key collision after sanitising; `runs.storable_params` stores a sanitised
-      copy), which touch the run-refusal path and the stored run record and therefore wait
+      review follow-ups in `api/` and `adapters/` (`run_refusal` refuses a lone surrogate in a
+      corpus prompt and a params key collision after sanitising; `runs.storable_params`
+      stores a sanitised copy, U+FFFD for a lone surrogate or a NUL elsewhere in `params`,
+      also on a campaign's params), which touch the run-refusal path and the stored run record and therefore wait
       for the owner's sign-off (CLAUDE.md, ADR-0018) instead of auto-merge. Next in the
       sprint: the harness in the exported report. Review follow-up (PR #116):
       `adapters/guardrail-replay/Makefile`'s
@@ -723,6 +724,13 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       U+FFFD). `runs.storable_params` now keeps a collision under a numbered key (`"\ufffd (2)"`)
       at every depth and `runs.param_key_clash` refuses such a request
       (`test_keys_that_store_alike_are_refused_and_both_kept`, unit and Postgres; spec 045).
+      Sixth review follow-up (GLM-5.4, #116): spec 045/046 said `run_refusal` refuses a lone
+      surrogate in *a params key*, while the code refuses a corpus prompt and a key collision
+      only — a single lone-surrogate key or value is stored as U+FFFD. The spec headers now say
+      so and a test pins it (`test_a_single_lone_surrogate_key_is_stored_as_a_replacement_character`).
+      `storable_params` also replaces U+0000, which JSONB refuses
+      (`test_a_nul_in_params_is_stored_as_a_replacement_character`), and a campaign's params
+      are stored through it too (`campaigns.create_campaign`).
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,

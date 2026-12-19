@@ -67,7 +67,9 @@ from .settings import Settings, get_settings
 
 NOTIFY_CHANNEL = "khandaq_runs"
 log = logging.getLogger("khandaq.runs")
-_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+# JSONB refuses a lone surrogate (no UTF-8 bytes) and U+0000 ("unsupported Unicode escape
+# sequence"): both are replaced with U+FFFD in a stored copy (review of #116).
+_UNSTORABLE = re.compile("[\ud800-\udfff\x00]")
 
 
 def _now() -> dt.datetime:
@@ -318,12 +320,13 @@ def _start(
 def storable_params(params: dict) -> dict:
     """The request as PostgreSQL JSONB can store it.
 
-    JSON allows a lone surrogate (``"\\ud800"``), which has no UTF-8 bytes: storing the run row
-    would raise before the refusal is recorded. The refusal itself is decided on the original
-    params (spec 045: a corpus prompt holding a lone surrogate is refused as not text); the
-    stored copy replaces such a value with U+FFFD. Two keys can then read alike (`"\\ud800"` and
-    `"\\ufffd"`): the second is kept under a numbered key (`"\\ufffd (2)"`) instead of replacing
-    the first, and `param_key_clash` refuses such a request (review of #116).
+    JSON allows a lone surrogate (``"\\ud800"``), which has no UTF-8 bytes, and a NUL, which
+    JSONB refuses: storing the run row would raise before the refusal is recorded. The refusal
+    itself is decided on the original params (spec 045: a corpus prompt holding a lone
+    surrogate is refused as not text); the stored copy replaces such a character with U+FFFD.
+    Two keys can then read alike (`"\\ud800"` and `"\\ufffd"`): the second is kept under a
+    numbered key (`"\\ufffd (2)"`) instead of replacing the first, and `param_key_clash`
+    refuses such a request (review of #116).
     """
     safe = _jsonb_safe(params)
     assert isinstance(safe, dict)  # noqa: S101 - params is a dict
@@ -343,8 +346,9 @@ def _stored_key(stored: dict, safe: str) -> str:
 def _jsonb_safe(value: object) -> object:
     if isinstance(value, str):
         # A lone surrogate is not text: one U+FFFD stands for each (a real character outside
-        # the BMP is a single code point in Python and is not in this range).
-        return _LONE_SURROGATE.sub("\ufffd", value)
+        # the BMP is a single code point in Python and is not in this range). A NUL is
+        # replaced too: JSONB refuses it.
+        return _UNSTORABLE.sub("\ufffd", value)
     if isinstance(value, dict):
         stored: dict = {}
         for key, item in value.items():

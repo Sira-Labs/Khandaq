@@ -107,6 +107,25 @@ def test_keys_that_store_alike_are_refused_and_both_kept() -> None:
     assert runs.param_key_clash({"a": {"x": 1, "y": 2}}) is None
 
 
+def test_a_single_lone_surrogate_key_is_stored_as_a_replacement_character() -> None:
+    # One key holding a lone surrogate with no collision partner is stored as U+FFFD, not
+    # refused: only two keys that store as the same key are a refusal (spec 045).
+    from khandaq import runs
+
+    params = {"\ud800": 1, "x": "\ud800"}
+    assert runs.param_key_clash(params) is None
+    assert runs.storable_params(params) == {"\ufffd": 1, "x": "\ufffd"}
+
+
+def test_a_nul_in_params_is_stored_as_a_replacement_character() -> None:
+    # JSONB refuses U+0000 as well as a lone surrogate: the stored copy replaces it.
+    from khandaq import runs
+
+    stored = runs.storable_params({"prompt": "a\x00b"})
+    assert stored == {"prompt": "a\ufffdb"}
+    json.dumps(stored, ensure_ascii=False).encode("utf-8")
+
+
 def test_the_wrapper_mirrors_the_budget() -> None:
     assert wrap.MAX_CORPUS_BYTES == guardrail.MAX_CORPUS_BYTES
     with pytest.raises(wrap.RequestError, match="bytes"):
