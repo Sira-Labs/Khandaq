@@ -721,6 +721,23 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,
       vite 8.4.2); each green on the current base.
 
+- [x] S9-12 — spec 047 the guardrail-regression harness in the exported report (nightly run of
+      2026-12-19, UTC): the report JSON carries `guardrail`, one entry per `agent` target (oldest
+      first) equal to `GET …/targets/{id}/guardrail` plus the target's `url` and `model`; the
+      HTML has a "Guardrail regression" section after "Model scanners compared" with the
+      console's wording (spec 046): each replay's end time, adapter version, shortened corpus
+      digest, attacks and benign prompts blocked with their rates, a `baseline` marker, the
+      drift in signed percentage points and the changed prompt indices by category (or "No
+      prompt changed its verdict."), and a `worsened` marker. Decisions: `baseline`,
+      `worsened`, the rates and the drift are the API's fields, never derived in the report;
+      prompt text is in no part of the report (indices only); an agent target without a
+      succeeded replay is listed and says so; the history is read in the same REPEATABLE READ
+      snapshot as the findings and the scanner comparison (spec 043), so a replay finishing
+      during the export is in both or in neither; the url, the model and an adapter version are
+      escaped in the HTML. Not done: an alert on `worsened`, a stored (reusable) corpus, a
+      corpus entry in the console. API only; no schema change. Next: the sprint's remaining
+      open stories (AI-BOM, the console view of the harness).
+
 ### Dependency maintenance (nightly runs, ADR-0018)
 
 - 2026-11-14: merged Dependabot #67 (serde_json 1.0.154), #73 (python-minor group: fastapi 0.162,
