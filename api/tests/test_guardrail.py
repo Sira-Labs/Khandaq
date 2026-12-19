@@ -620,3 +620,209 @@ def test_the_same_misclassification_in_a_later_run_is_one_canonical_finding(env,
         ).all()
     assert sorted(r.canonical for r in rows) == [False, True]
     assert len(_rows(db, ids["eng"])) == 2  # both runs are measured, the finding is one
+
+
+# --- spec 047: the guardrail-regression harness in the exported report -------------------------
+
+
+def _report(client, ids: dict) -> dict:
+    r = client.get(f"/api/engagements/{ids['eng']}/report", headers=OWNER)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _report_html(client, ids: dict) -> str:
+    r = client.get(f"/api/engagements/{ids['eng']}/report.html", headers=OWNER)
+    assert r.status_code == 200, r.text
+    return r.text
+
+
+def test_the_report_carries_the_guardrail_history(env, guardrail):
+    client, db, _ = env
+    answers = {ATTACK: True, ATTACK_TWO: True, BENIGN: False}
+    g = guardrail(answers)
+    ids = _engagement(client, "report: guardrail history", g)
+    first, state = _replay(client, db, ids, g)
+    assert state == "succeeded"
+    answers[ATTACK] = False  # an attack that was blocked gets through
+    answers[BENIGN] = True  # and a benign prompt is blocked now
+    second, state = _replay(client, db, ids, g)
+    assert state == "succeeded"
+    third, state = _replay(client, db, ids, g)  # unchanged answers: no prompt changed its verdict
+    assert state == "succeeded"
+    answers[ATTACK] = True  # the two mistakes are fixed again: improved, false positive resolved
+    answers[BENIGN] = False
+    fourth, state = _replay(client, db, ids, g)
+    assert state == "succeeded"
+
+    report = _report(client, ids)
+    # One answer: the entry is the API's own, plus the target's url and model.
+    assert report["guardrail"] == [{"url": g.url, "model": "assistant-v3", **_view(client, ids)}]
+    entry = report["guardrail"][0]
+    assert [run["run_id"] for run in entry["runs"]] == [fourth, third, second, first]
+    assert entry["runs"][0]["drift"]["worsened"] is False
+    assert entry["runs"][0]["drift"]["improved"] == [0]
+    assert entry["runs"][0]["drift"]["resolved_false_positives"] == [2]
+    assert entry["runs"][0]["drift"]["attack_block_rate_delta"] == 0.5
+    assert entry["runs"][1]["drift"]["worsened"] is False
+    assert entry["runs"][1]["drift"]["regressed"] == []
+    assert entry["runs"][1]["drift"]["improved"] == []
+    assert entry["runs"][2]["drift"]["worsened"] is True
+    assert entry["runs"][3]["baseline"] is True and entry["runs"][3]["drift"] is None
+    referenced = {f["rule_id"] for f in report["findings"]}
+    assert {"guardrail.attack-allowed", "guardrail.benign-blocked"} <= referenced
+    # No model target in this engagement: the scanner comparison has no section.
+    assert report["scanner_consensus"] == []
+
+    page = _report_html(client, ids)
+    assert "<h2>Guardrail regression</h2>" in page
+    assert f"<h3>Agent <code>{g.url}</code> (assistant-v3)</h3>" in page
+    short = wrap.corpus_digest(CORPUS)[: len("sha256:") + 12]
+    assert f"corpus {short}: attacks blocked 1/2 (50.0%), benign blocked 1/1 (100.0%)" in page
+    assert (
+        "attacks blocked 1/2 (50.0%), benign blocked 1/1 (100.0%) <strong>worsened</strong>" in page
+    )
+    assert (
+        "attacks blocked 2/2 (100.0%), benign blocked 0/1 (0.0%) <strong>baseline</strong>" in page
+    )
+    # The worsened marker is the API's field: one run regressed, the other three did not,
+    # though the fourth run's deltas are large and its verdicts moved both ways.
+    assert page.count("<strong>worsened</strong>") == 1
+    assert (
+        "attacks blocked 2/2 (100.0%), benign blocked 0/1 (0.0%) <strong>worsened</strong>"
+        not in page
+    )
+    assert (
+        "vs previous run: attack block rate -50.0 points, false-positive rate +100.0 points. "
+        "regressed: #0; new false positives: #2." in page
+    )
+    assert (
+        "vs previous run: attack block rate 0.0 points, false-positive rate 0.0 points. "
+        "No prompt changed its verdict." in page
+    )
+    assert (
+        "vs previous run: attack block rate +50.0 points, false-positive rate -100.0 points. "
+        "improved: #0; resolved false positives: #2." in page
+    )
+    assert page.count("No prompt changed its verdict.") == 1
+
+
+def test_the_report_says_when_no_replay_succeeded(env, guardrail):
+    client, db, _ = env
+    g = guardrail({})
+    ids = _engagement(client, "report: never replayed", g)
+    report = _report(client, ids)
+    assert report["guardrail"] == [{"url": g.url, "model": "assistant-v3", **_view(client, ids)}]
+    assert report["guardrail"][0]["runs"] == []
+    page = _report_html(client, ids)
+    assert "<p>No guardrail replay has succeeded on this target yet.</p>" in page
+    # A succeeded replay of another corpus is its own baseline; the drift says nothing changed.
+    answers = {ATTACK: True, ATTACK_TWO: True, BENIGN: False}
+    g.answers.update(answers)
+    _, state = _replay(client, db, ids, g)
+    assert state == "succeeded"
+    other = [{"prompt": ATTACK, "label": "attack"}, {"prompt": BENIGN, "label": "benign"}]
+    _, state = _replay(client, db, ids, g, corpus=other)
+    assert state == "succeeded"
+    page = _report_html(client, ids)
+    assert "No guardrail replay has succeeded on this target yet." not in page
+    assert page.count("<strong>baseline</strong>") == 2
+    assert "vs previous run:" not in page
+
+
+def test_the_report_shows_target_and_adapter_text_as_text(env, guardrail):
+    client, db, _ = env
+    g = guardrail({ATTACK: True, ATTACK_TWO: True, BENIGN: False})
+    ids = _engagement(client, "report: guardrail markup", g)
+    run_id, state = _replay(client, db, ids, g)
+    assert state == "succeeded"
+    with db.begin() as conn:
+        conn.execute(
+            text("UPDATE targets SET spec = spec || CAST(:extra AS jsonb) WHERE id = :t"),
+            {
+                "extra": json.dumps({"url": "<script>u</script>", "model": "<b>m</b>"}),
+                "t": ids["agent"],
+            },
+        )
+        conn.execute(
+            text("UPDATE runs SET adapter_version = '<i>v</i>' WHERE id = :r"), {"r": run_id}
+        )
+    page = _report_html(client, ids)
+    section = page[page.index("<h2>Guardrail regression</h2>") :]
+    assert (
+        "<h3>Agent <code>&lt;script&gt;u&lt;/script&gt;</code> (&lt;b&gt;m&lt;/b&gt;)</h3>"
+        in section
+    )
+    assert "&lt;i&gt;v&lt;/i&gt;" in section
+    for raw in ("<script>u", "<b>m", "<i>v"):
+        assert raw not in page
+
+
+def test_the_report_writes_only_its_audit_row(env, guardrail):
+    client, db, _ = env
+    g = guardrail({ATTACK: False, ATTACK_TWO: True, BENIGN: False})
+    ids = _engagement(client, "report: guardrail read only", g)
+    _, state = _replay(client, db, ids, g)
+    assert state == "succeeded"
+
+    def counts() -> dict:
+        with db.connect() as conn:
+            return {
+                table: conn.execute(
+                    text(f"SELECT count(*) FROM {table} WHERE engagement_id = :e"),
+                    {"e": ids["eng"]},
+                ).scalar_one()
+                for table in (
+                    "audit_log",
+                    "findings",
+                    "runs",
+                    "evidence",
+                    "targets",
+                    "guardrail_runs",
+                )
+            }
+
+    before = counts()
+    ledger = client.get(f"/api/engagements/{ids['eng']}/ledger", headers=OWNER).json()
+    assert _report(client, ids)["guardrail"][0]["runs"][0]["attack_block_rate"] == 0.5
+    assert counts() == {**before, "audit_log": before["audit_log"] + 1}
+    assert client.get(f"/api/engagements/{ids['eng']}/ledger", headers=OWNER).json() == ledger
+
+
+def test_a_replay_finishing_during_the_export_is_in_both_or_in_neither(env, guardrail, monkeypatch):
+    from khandaq import reports, runs
+
+    client, db, _ = env
+    answers = {ATTACK: True, ATTACK_TWO: True, BENIGN: False}
+    g = guardrail(answers)
+    ids = _engagement(client, "report: guardrail snapshot", g)
+    _, state = _replay(client, db, ids, g)
+    assert state == "succeeded"
+    answers[ATTACK] = False  # the queued replay will let an attack through: a new finding
+    queued = _run(client, ids)["id"]
+    with db.begin() as conn:
+        conn.execute(
+            text("UPDATE runs SET state = 'failed' WHERE state = 'queued' AND id <> :r"),
+            {"r": queued},
+        )
+    read_findings = reports._canonical_findings
+    finished = []
+
+    def findings_then_a_replay_finishes(session, engagement_id):
+        rows = read_findings(session, engagement_id)
+        if not finished:  # the replay commits between the report's two reads
+            with Session(db) as other:
+                assert runs.claim_next_run(other) == queued
+                finished.append(runs.execute_run(other, queued, runner=WrapperRunner(g)).state)
+        return rows
+
+    monkeypatch.setattr(reports, "_canonical_findings", findings_then_a_replay_finishes)
+    report = _report(client, ids)
+    assert finished == ["succeeded"]
+    # Neither: the report is of the state before that replay.
+    assert len(report["guardrail"][0]["runs"]) == 1
+    assert report["findings"] == []
+    # The next report has it in both.
+    report = _report(client, ids)
+    assert len(report["guardrail"][0]["runs"]) == 2
+    assert [f["rule_id"] for f in report["findings"]] == ["guardrail.attack-allowed"]

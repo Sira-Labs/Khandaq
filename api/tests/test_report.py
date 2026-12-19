@@ -89,8 +89,11 @@ def test_report_json(client):
     assert body["evidence"]["verify"]["ok"] is True
     # No stored model in this engagement: nothing to compare, and no section (spec 043).
     assert body["scanner_consensus"] == []
+    # No agent target either: no guardrail history, and no section (spec 047).
+    assert body["guardrail"] == []
     page = client.get(f"/api/engagements/{eng_id}/report.html", headers=OWNER).text
     assert "Model scanners compared" not in page
+    assert "Guardrail regression" not in page
 
 
 def test_report_html_escaped(client):
