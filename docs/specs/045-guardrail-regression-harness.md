@@ -48,7 +48,9 @@ rising false-positive rate rather than a complaint from users.
     the ids, other params and the target spec share it (review of #115: 200 × 4000 chars
     reaches ~800 KB and failed in the worker before a prompt was sent). A prompt must be UTF-8
     text: a lone surrogate from JSON (e.g. `"\ud800"`) is refused, since it has no UTF-8 bytes
-    and its SHA-256 could not be taken (review of #116). Any violation is the
+    and its SHA-256 could not be taken (review of #116), and a NUL is refused too — the stored
+    copy would hold U+FFFD for it, so the replay and its digest would describe other text. Any
+    violation is the
     run's refusal reason (a `rejected` run, audited like any other). The run row stores the
     params as JSONB, which cannot hold a lone surrogate: the stored copy has U+FFFD for each,
     so the rejection is recorded rather than the request failing on the write. Two keys that

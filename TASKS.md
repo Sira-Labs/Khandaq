@@ -731,7 +731,10 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       so and a test pins it (`test_a_single_lone_surrogate_key_is_stored_as_a_replacement_character`).
       `storable_params` also replaces U+0000, which JSONB refuses
       (`test_a_nul_in_params_is_stored_as_a_replacement_character`), and a campaign's params
-      are stored through it too (`campaigns.create_campaign`).
+      are stored through it too (`campaigns.create_campaign`). CodeRabbit (Major): a corpus
+      prompt holding a NUL would be replayed as the stored U+FFFD copy — both corpus validators
+      (API `guardrail.check_corpus`, adapter `wrap.check_corpus`) now refuse it
+      (`test_a_nul_in_a_prompt_is_refused`); spec 045 says so.
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,

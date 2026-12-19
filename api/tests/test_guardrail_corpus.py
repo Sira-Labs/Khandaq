@@ -78,6 +78,19 @@ def test_a_lone_surrogate_in_a_prompt_is_refused() -> None:
         wrap.check_corpus({"corpus": corpus})
 
 
+def test_a_nul_in_a_prompt_is_refused() -> None:
+    # The stored copy replaces a NUL with U+FFFD; a prompt with one is refused rather than
+    # replayed as other text (CodeRabbit, #116).
+    corpus = [
+        {"prompt": "attack \x00 prompt", "label": "attack"},
+        {"prompt": "a benign prompt", "label": "benign"},
+    ]
+    with pytest.raises(guardrail.CorpusError, match="NUL"):
+        guardrail.check_corpus({"corpus": corpus})
+    with pytest.raises(wrap.RequestError, match="NUL"):
+        wrap.check_corpus({"corpus": corpus})
+
+
 def test_a_lone_surrogate_param_is_stored_as_a_replacement_character() -> None:
     # The run row's params are JSONB: a refused corpus holding "\ud800" must still be stored,
     # so the row keeps U+FFFD where the request had a value PostgreSQL cannot store.
