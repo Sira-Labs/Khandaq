@@ -682,8 +682,12 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       (`test_a_scheme_relative_location_loses_its_userinfo`,
       `test_a_plain_location_loses_its_userinfo`). Spec 044 states the remaining limit: a
       secret inside a path segment cannot be told from a name and is not detected — a target's
-      location carries no credentials in its path. Next in the sprint: the guardrail-regression
-      harness (phase 09).
+      location carries no credentials in its path. Third review follow-up (CodeRabbit, Major):
+      `_public_location` normalises the location as `urlsplit` does (strips leading C0 controls
+      and spaces, removes tab/CR/LF) before it classifies it, so ` https://user:pw@host/m` and
+      `ht\ttps://user:pw@host/m` take the host-form branch and lose the password instead of
+      leaving the plain branch raw (`test_a_location_with_leading_space_or_tab_carries_no_credentials`).
+      Next in the sprint: the guardrail-regression harness (phase 09).
 - [x] S9-10 — spec 045 the guardrail-regression harness (nightly run of 2026-12-18, UTC):
       `guardrail-replay` 1.0.0, Khandaq's own adapter (ADR-0020; no third-party tool and no
       shipped prompts), replays a labelled corpus of the assessor's from the run's params

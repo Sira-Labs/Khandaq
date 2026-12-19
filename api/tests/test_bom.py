@@ -354,6 +354,23 @@ def test_a_location_carries_no_credentials():
     assert "X-Amz-Signature" not in text
 
 
+def test_a_location_with_leading_space_or_tab_carries_no_credentials():
+    # `urlsplit` strips leading controls and spaces and removes tabs: a location written so
+    # must take the host-form branch and lose its password too (review of #114).
+    cases = {
+        " https://svc-account:synthetic-secret-token@storage.acme.test/model.bin": "https://storage.acme.test/model.bin",
+        "\thttps://svc-account:synthetic-secret-token@storage.acme.test:9443/model.bin": "https://storage.acme.test:9443/model.bin",
+        "ht\ttps://svc-account:synthetic-secret-token@storage.acme.test/model.bin": "https://storage.acme.test/model.bin",
+    }
+    targets = [_target(f"tgt_{i}", "dataset", {"location": loc}) for i, loc in enumerate(cases)]
+    doc = _build(targets=targets)
+    for component, expected in zip(doc["components"], cases.values(), strict=True):
+        assert _props(component)["khandaq:location"] == expected
+    text = json.dumps(doc)
+    assert "synthetic-secret-token" not in text
+    assert "svc-account" not in text
+
+
 def test_a_malformed_location_is_left_out_instead_of_failing_the_export():
     # `location` is a free-form string and POST /targets accepts these (scope.validate_target
     # only requires a digest or a location): the export must not turn one into a 500 for the

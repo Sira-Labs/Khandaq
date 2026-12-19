@@ -37,6 +37,12 @@ _ANALYSIS_STATE = {
 _COMPONENT_TYPES = {"model_artifact": "machine-learning-model", "dataset": "data"}
 #: An RFC 3986 scheme: a letter, then letters, digits, `+`, `-` or `.`.
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*")
+#: What Python's `urlsplit` strips around a URL (C0 controls and space) and removes inside it
+#: (tab, CR, LF). The same normalisation runs before a location is classified, so a leading
+#: space or a tab in the scheme cannot hide a `scheme://user:password@host` location from the
+#: host-form branch (review of #114).
+_URL_EDGE = "".join(chr(code) for code in range(0x21))
+_URL_BREAKS = {ord("\t"): None, ord("\n"): None, ord("\r"): None}
 
 
 @dataclass(frozen=True)
@@ -92,6 +98,7 @@ def _public_location(location: str) -> str | None:
     unbalanced IPv6 bracket): the location is left out rather than repeated raw or failing the
     whole export. A secret inside a path segment cannot be told from a name and is not
     detected (spec 044: target locations carry no credentials in their path)."""
+    location = location.strip(_URL_EDGE).translate(_URL_BREAKS)
     if not _has_host_form(location):
         # A plain location: no scheme, no host. `urlsplit` would take "user:secret@host/path"
         # for the scheme "user"; its first segment can still carry userinfo, so drop it.
