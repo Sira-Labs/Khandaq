@@ -46,7 +46,10 @@ rising false-positive rate rather than a complaint from users.
     and its SHA-256 could not be taken (review of #116). Any violation is the
     run's refusal reason (a `rejected` run, audited like any other). The run row stores the
     params as JSONB, which cannot hold a lone surrogate: the stored copy has U+FFFD for each,
-    so the rejection is recorded rather than the request failing on the write.
+    so the rejection is recorded rather than the request failing on the write. Two keys that
+    differ only in a lone surrogate would store as one text: such a request is refused
+    (`params: keys … store as the same key …`) and its stored copy keeps the second entry
+    under a numbered key (`"… (2)"`), so no entry is lost.
   - `rate_per_minute`: optional positive number; when present the adapter waits between prompts
     so that no more than that many requests go out in any minute (`paces_requests`).
 - **Check request:** `POST <target url>` with `Content-Type: application/json`, body

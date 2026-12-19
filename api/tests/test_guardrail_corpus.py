@@ -91,6 +91,22 @@ def test_a_lone_surrogate_param_is_stored_as_a_replacement_character() -> None:
     assert params["corpus"][0]["prompt"] == "attack \ud800 prompt"
 
 
+def test_keys_that_store_alike_are_refused_and_both_kept() -> None:
+    # Two keys that differ only in a lone surrogate store as one text (U+FFFD): the request is
+    # refused and the stored copy keeps both entries under numbered keys (review of #116).
+    from khandaq import runs
+
+    lone, replacement = "\ud800", "\ufffd"
+    params = {"a": {lone: 1, replacement: 2}, "b": 3}
+    clash = runs.param_key_clash(params)
+    assert clash is not None and "store as the same key" in clash
+    stored = runs.storable_params(params)
+    assert list(stored["a"]) == ["\ufffd", "\ufffd (2)"]
+    assert sorted(stored["a"].values()) == [1, 2]
+    assert stored["b"] == 3
+    assert runs.param_key_clash({"a": {"x": 1, "y": 2}}) is None
+
+
 def test_the_wrapper_mirrors_the_budget() -> None:
     assert wrap.MAX_CORPUS_BYTES == guardrail.MAX_CORPUS_BYTES
     with pytest.raises(wrap.RequestError, match="bytes"):

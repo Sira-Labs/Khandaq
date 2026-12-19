@@ -713,6 +713,11 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       (`role="alert"`) and reads no history until the runs answer arrives
       (`shows that the runs list is loading or failed, and reads the history once it arrives`;
       spec 046 §5–§6).
+      Fifth review follow-up (CodeRabbit): two params keys that differ only in a lone surrogate
+      stored as the same text, the later replacing the earlier (`"\ud800"` and `"\ufffd"` both
+      U+FFFD). `runs.storable_params` now keeps a collision under a numbered key (`"\ufffd (2)"`)
+      at every depth and `runs.param_key_clash` refuses such a request
+      (`test_keys_that_store_alike_are_refused_and_both_kept`, unit and Postgres; spec 045).
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,
