@@ -817,4 +817,32 @@ def test_0017_creates_the_trace_tables_an_upgraded_install_lacks():
         )
     with pytest.raises(RuntimeError, match="imported spans"):
         migrate.downgrade(url=TEST_URL, revision="0016_guardrail_alert")
+
+    # The schema refuses a bad source, counts that do not add up, and one span twice.
+    from sqlalchemy.exc import IntegrityError
+
+    bad = (
+        "INSERT INTO trace_imports (id, engagement_id, source, payload_sha256, payload_bytes, "
+        "spans_total, spans_kept, spans_stored, spans_duplicate, spans_skipped, traces, "
+        "imported_by) VALUES ('mig_x', 'mig_e', :source, 'sha256:0', 1, 1, 1, :stored, "
+        ":duplicate, :skipped, 1, 'mig_u')"
+    )
+    with pytest.raises(IntegrityError), eng.begin() as conn:
+        conn.execute(
+            text(bad),
+            {"source": "pirate", "stored": 1, "duplicate": 0, "skipped": 0},
+        )
+    with pytest.raises(IntegrityError), eng.begin() as conn:
+        conn.execute(
+            text(bad),
+            {"source": "langfuse", "stored": 0, "duplicate": 0, "skipped": 0},
+        )
+    with pytest.raises(IntegrityError), eng.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO incident_spans (id, engagement_id, import_id, trace_id, span_id, "
+                "name, status, started_at, ended_at, content_sha256) VALUES ('mig_s2', 'mig_e', "
+                "'mig_i', 't', 's', 'chat', 'ok', now(), now(), 'sha256:0')"
+            )
+        )
     eng.dispose()

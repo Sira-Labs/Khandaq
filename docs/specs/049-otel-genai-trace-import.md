@@ -128,32 +128,32 @@ into Khandaq.
 
 ## Acceptance criteria
 
-- [ ] An OTLP GenAI export imports (`201`): the `gen_ai.*` spans are stored, the other spans are
+- [x] An OTLP GenAI export imports (`201`): the `gen_ai.*` spans are stored, the other spans are
       `spans_skipped`, the counts add up and the documented fields are set (system, operation,
       model, status, timestamps, token counts, `content_sha256`).
-- [ ] A Langfuse export (one trace and a list of `traces`) imports: `GENERATION` observations are
+- [x] A Langfuse export (one trace and a list of `traces`) imports: `GENERATION` observations are
       stored with model, tokens, status and digest; other observation types are skipped.
-- [ ] Re-importing the same export stores nothing new: every kept span is `spans_duplicate` and
+- [x] Re-importing the same export stores nothing new: every kept span is `spans_duplicate` and
       the stored rows are unchanged (`import_id` of the first import kept).
-- [ ] A malformed kept span (bad id, inverted time, non-integer tokens, bad status code, an
+- [x] A malformed kept span (bad id, inverted time, non-integer tokens, bad status code, an
       over-long name) and a body above the limit are refused (422 / 413) and leave no
       `trace_imports`, `incident_spans` or `traces.imported` behind.
-- [ ] No prompt or completion text of the export appears in any stored row (`incident_spans`,
+- [x] No prompt or completion text of the export appears in any stored row (`incident_spans`,
       `trace_imports`), in the import response or in the audit entry; `content_sha256` matches
       the documented digest.
-- [ ] `GET …/traces` lists each trace with its span count, first/last time, models, error spans
+- [x] `GET …/traces` lists each trace with its span count, first/last time, models, error spans
       and token sums, newest first; `GET …/traces/{trace_id}` returns one trace's spans in time
       order and 404s for a trace of another engagement.
-- [ ] `GET …/incident-timeline` merges canonical findings and spans by time (finding before span
+- [x] `GET …/incident-timeline` merges canonical findings and spans by time (finding before span
       at the same instant) with the documented fields; `from`/`to` filter inclusively, a reversed
       range is 422, `trace_id` narrows to that trace's spans, `limit` truncates and sets
       `truncated`.
-- [ ] A `viewer` reads every route and cannot import (403); a stranger gets 403; an accepted
+- [x] A `viewer` reads every route and cannot import (403); a stranger gets 403; an accepted
       import writes exactly one `traces.imported` audit entry with the counts and no text.
-- [ ] The schema constraints reject a bad source, a count mismatch and a duplicate
+- [x] The schema constraints reject a bad source, a count mismatch and a duplicate
       `(engagement_id, trace_id, span_id)`; downgrading past 0017 refuses while imported spans
       exist. The schema revision test moves to `0017_incident_traces`.
-- [ ] Unchanged: scope lock, audit log, ledger and pin; `make lint` and `make test`.
+- [x] Unchanged: scope lock, audit log, ledger and pin; `make lint` and `make test`.
 
 ## Test cases
 
