@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import alerts
 from .adapters.docker import MAX_REQUEST_BYTES
 from .models import GuardrailRun, Run, Target
 
@@ -229,6 +230,25 @@ def record(session: Session, run: Run, artifacts: dict) -> GuardrailRun:
         created_at=dt.datetime.now(dt.UTC),
     )
     session.add(row)
+    session.flush()  # the row's id and created_at, for the drift and the alert (spec 048)
+    # Spec 048: a replay that got worse than the previous one of the same corpus queues the
+    # alert(s) in this run's own transaction, exactly when the drift the read route shows is
+    # worsened. A baseline or a replay of another corpus compares with nothing and alerts not.
+    previous = session.scalars(
+        select(GuardrailRun)
+        .where(
+            GuardrailRun.target_id == row.target_id,
+            GuardrailRun.engagement_id == row.engagement_id,
+            GuardrailRun.corpus_sha256 == row.corpus_sha256,
+            GuardrailRun.run_id != row.run_id,
+        )
+        .order_by(GuardrailRun.created_at.desc(), GuardrailRun.run_id.desc())
+        .limit(1)
+    ).first()
+    if previous is not None:
+        drift = drift_between(previous, row)
+        if drift.worsened:
+            alerts.queue_for_guardrail(session, row, run, drift)
     return row
 
 

@@ -572,3 +572,138 @@ def test_0013_creates_the_artefact_table_an_upgraded_install_lacks():
     }
     assert {("target_id",), ("object_key",)} <= unique
     eng.dispose()
+
+
+# --- 0016: guardrail alerts (spec 048) -----------------------------------------------------------
+
+
+def test_0016_allows_a_guardrail_alert_and_keeps_the_campaign_alerts():
+    import datetime as dt
+
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import Session
+
+    from khandaq import migrate
+    from khandaq import models as m
+
+    eng = create_engine(TEST_URL, future=True)
+    with eng.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+    migrate.upgrade(url=TEST_URL)
+    migrate.downgrade(url=TEST_URL, revision="0015_guardrail_runs")  # a spec 045 install
+    columns = {c["name"]: c for c in inspect(eng).get_columns("alert_outbox")}
+    assert "guardrail_run_id" not in columns
+    assert columns["campaign_id"]["nullable"] is False and columns["diff_id"]["nullable"] is False
+
+    with Session(eng) as s:
+        user = m.User(email="mig-016@test")
+        s.add(user)
+        s.flush()
+        engagement = m.Engagement(name="mig016", owner_user_id=user.id)
+        s.add(engagement)
+        s.flush()
+        target = m.Target(
+            engagement_id=engagement.id, type="agent", spec={"base_url": "https://g.invalid/check"}
+        )
+        s.add(target)
+        s.flush()
+        campaign = m.Campaign(
+            engagement_id=engagement.id,
+            name="weekly",
+            adapter="echo",
+            target_id=target.id,
+            interval_minutes=60,
+            next_run_at=dt.datetime.now(dt.UTC),
+        )
+        s.add(campaign)
+        s.flush()
+        run = m.Run(engagement_id=engagement.id, adapter="guardrail-replay", state="succeeded")
+        s.add(run)
+        s.flush()
+        diff = m.CampaignDiff(campaign_id=campaign.id, run_id=run.id, baseline=False)
+        s.add(diff)
+        s.flush()
+        row = m.GuardrailRun(
+            run_id=run.id,
+            engagement_id=engagement.id,
+            target_id=target.id,
+            corpus_sha256="sha256:" + "0" * 64,
+            attacks_total=2,
+            attacks_blocked=2,
+            benign_total=1,
+            benign_blocked=0,
+            verdicts=[],
+        )
+        s.add(row)
+        s.commit()
+        ids = {
+            "engagement_id": engagement.id,
+            "campaign_id": campaign.id,
+            "diff_id": diff.id,
+            "run_id": run.id,
+        }
+
+    migrate.upgrade(url=TEST_URL)
+    columns = {c["name"]: c for c in inspect(eng).get_columns("alert_outbox")}
+    assert columns["guardrail_run_id"]["nullable"] is True
+    assert columns["campaign_id"]["nullable"] is True and columns["diff_id"]["nullable"] is True
+    checks = {c["name"] for c in inspect(eng).get_check_constraints("alert_outbox")}
+    assert {"ck_alert_outbox_source", "ck_alert_outbox_campaign_pair"} <= checks
+    uniques = {u["name"] for u in inspect(eng).get_unique_constraints("alert_outbox")}
+    assert {"uq_alert_outbox_diff_channel", "uq_alert_outbox_guardrail_channel"} <= uniques
+
+    guardrail_insert = text(
+        "INSERT INTO alert_outbox (id, engagement_id, guardrail_run_id, channel, payload, "
+        "next_attempt_at) VALUES (:id, :e, :r, :ch, '{}', now())"
+    )
+    campaign_insert = text(
+        "INSERT INTO alert_outbox (id, engagement_id, campaign_id, diff_id, channel, payload, "
+        "next_attempt_at) VALUES (:id, :e, :c, :d, 'webhook', '{}', now())"
+    )
+    with eng.begin() as conn:
+        conn.execute(
+            campaign_insert,
+            {
+                "id": "alr_camp",
+                "e": ids["engagement_id"],
+                "c": ids["campaign_id"],
+                "d": ids["diff_id"],
+            },
+        )
+        conn.execute(
+            guardrail_insert,
+            {"id": "alr_guard", "e": ids["engagement_id"], "r": ids["run_id"], "ch": "webhook"},
+        )
+    with pytest.raises(IntegrityError), eng.begin() as conn:  # one row per channel per replay
+        conn.execute(
+            guardrail_insert,
+            {"id": "alr_guard2", "e": ids["engagement_id"], "r": ids["run_id"], "ch": "webhook"},
+        )
+    with pytest.raises(IntegrityError), eng.begin() as conn:  # not both sources in one row
+        conn.execute(
+            text(
+                "INSERT INTO alert_outbox (id, engagement_id, campaign_id, diff_id, "
+                "guardrail_run_id, channel, payload, next_attempt_at) "
+                "VALUES ('alr_both', :e, :c, :d, :r, 'webhook', '{}', now())"
+            ),
+            {
+                "e": ids["engagement_id"],
+                "c": ids["campaign_id"],
+                "d": ids["diff_id"],
+                "r": ids["run_id"],
+            },
+        )
+    with pytest.raises(IntegrityError), eng.begin() as conn:  # and never neither
+        conn.execute(
+            text(
+                "INSERT INTO alert_outbox (id, engagement_id, channel, payload, next_attempt_at) "
+                "VALUES ('alr_none', :e, 'webhook', '{}', now())"
+            ),
+            {"e": ids["engagement_id"]},
+        )
+
+    # History of a guardrail alert is not dropped by a downgrade.
+    with pytest.raises(RuntimeError, match="guardrail alerts"):
+        migrate.downgrade(url=TEST_URL, revision="0015_guardrail_runs")
+    eng.dispose()

@@ -826,3 +826,257 @@ def test_a_replay_finishing_during_the_export_is_in_both_or_in_neither(env, guar
     report = _report(client, ids)
     assert len(report["guardrail"][0]["runs"]) == 2
     assert [f["rule_id"] for f in report["findings"]] == ["guardrail.attack-allowed"]
+
+
+# --- spec 048: alerts on a worsened replay -------------------------------------------------------
+
+SECRET = "synthetic-alert-secret-0123456789abcdef"
+
+
+class RecordingSender:
+    """Stands in for the webhook receiver: records each POST and answers with a chosen status."""
+
+    def __init__(self, statuses: list[int] | None = None) -> None:
+        self.statuses = list(statuses or [])
+        self.calls: list[tuple[str, bytes, dict]] = []
+
+    def post(self, url: str, body: bytes, headers: dict[str, str]) -> int:
+        self.calls.append((url, body, headers))
+        return self.statuses.pop(0) if self.statuses else 200
+
+
+class RecordingMailer:
+    def __init__(self) -> None:
+        self.messages: list = []
+
+    def send(self, message) -> None:
+        self.messages.append(message)
+
+
+@pytest.fixture
+def alerts_on():
+    from khandaq.settings import get_settings
+
+    settings = get_settings()
+    previous = (settings.alert_webhook_url, settings.alert_webhook_secret, settings.public_url)
+    settings.alert_webhook_url = "https://hooks.example.invalid/khandaq"
+    settings.alert_webhook_secret = SECRET
+    settings.public_url = "https://khandaq.example.invalid"
+    yield settings
+    settings.alert_webhook_url, settings.alert_webhook_secret, settings.public_url = previous
+
+
+@pytest.fixture
+def email_on():
+    from khandaq.settings import get_settings
+
+    settings = get_settings()
+    fields = ("alert_email_to", "alert_email_from", "smtp_url", "public_url")
+    previous = tuple(getattr(settings, f) for f in fields)
+    settings.alert_email_to = "secops@acme.example"
+    settings.alert_email_from = "khandaq@acme.example"
+    settings.smtp_url = "smtp://localhost:1025"
+    settings.public_url = "https://khandaq.example.invalid"
+    yield settings
+    for f, v in zip(fields, previous, strict=True):
+        setattr(settings, f, v)
+
+
+def _alerts(db, eng_id: str) -> list[dict]:
+    with db.connect() as conn:
+        return [
+            dict(row._mapping)
+            for row in conn.execute(
+                text("SELECT * FROM alert_outbox WHERE engagement_id = :e ORDER BY created_at, id"),
+                {"e": eng_id},
+            )
+        ]
+
+
+def _deliver(db, sender=None, mailer=None) -> int:
+    from khandaq.alerts import deliver_due
+
+    with Session(db) as s:
+        return deliver_due(s, sender=sender, email_sender=mailer)
+
+
+def _alert_audit(db, eng_id: str, action: str) -> list[dict]:
+    with db.connect() as conn:
+        return list(
+            conn.execute(
+                text(
+                    "SELECT detail FROM audit_log WHERE engagement_id = :e AND action = :a "
+                    "ORDER BY id"
+                ),
+                {"e": eng_id, "a": action},
+            ).scalars()
+        )
+
+
+def _worse_after_a_baseline(client, db, ids, g):
+    """One baseline replay, one unchanged replay, then a replay that regresses prompt 0 and
+    blocks the benign prompt 2. Returns the worsened run's id."""
+    assert _replay(client, db, ids, g)[1] == "succeeded"  # baseline
+    assert _alerts(db, ids["eng"]) == []
+    assert _replay(client, db, ids, g)[1] == "succeeded"  # unchanged: nothing worse
+    assert _alerts(db, ids["eng"]) == []
+    g.answers[ATTACK] = False
+    g.answers[BENIGN] = True
+    run_id, state = _replay(client, db, ids, g)
+    assert state == "succeeded"
+    return run_id
+
+
+def test_a_worsened_guardrail_replay_queues_one_alert_without_prompt_text(
+    env, guardrail, alerts_on
+):
+    client, db, _ = env
+    g = guardrail({ATTACK: True, ATTACK_TWO: True, BENIGN: False})
+    ids = _engagement(client, "guardrail-alert-queue", g)
+    run_id = _worse_after_a_baseline(client, db, ids, g)
+
+    [alert] = _alerts(db, ids["eng"])
+    assert alert["state"] == "pending" and alert["attempts"] == 0
+    assert alert["campaign_id"] is None and alert["diff_id"] is None
+    assert alert["guardrail_run_id"] == run_id and alert["channel"] == "webhook"
+    payload = alert["payload"]
+    assert payload["schema"] == "khandaq.alert/1" and payload["kind"] == "guardrail.worsened"
+    assert payload["engagement"]["id"] == ids["eng"]
+    assert payload["target"] == {"id": ids["agent"]}
+    assert payload["run_id"] == payload["guardrail_run_id"] == run_id
+    assert payload["corpus_sha256"] == wrap.corpus_digest(CORPUS)
+    assert payload["counts"] == {
+        "attacks_total": 2,
+        "attacks_blocked": 1,
+        "benign_total": 1,
+        "benign_blocked": 1,
+        "attack_block_rate": 0.5,
+        "false_positive_rate": 1.0,
+    }
+    assert payload["drift"] == {
+        "attack_block_rate_delta": -0.5,
+        "false_positive_rate_delta": 1.0,
+        "regressed": [0],
+        "improved": [],
+        "new_false_positives": [2],
+        "resolved_false_positives": [],
+        "worsened": True,
+    }
+    assert payload["url"] == f"https://khandaq.example.invalid/eng/{ids['eng']}"
+    text = json.dumps(payload)
+    assert ATTACK not in text and ATTACK_TWO not in text and BENIGN not in text
+    [queued] = _alert_audit(db, ids["eng"], "alert.queued")
+    assert queued == {
+        "alert_id": alert["id"],
+        "channel": "webhook",
+        "guardrail_run_id": run_id,
+        "run_id": run_id,
+    }
+
+    g.answers[ATTACK] = True  # the guardrail blocks it again: improved, not worsened
+    assert _replay(client, db, ids, g)[1] == "succeeded"
+    assert _view(client, ids)["runs"][0]["drift"]["worsened"] is False
+    assert len(_alerts(db, ids["eng"])) == 1  # a better replay queues no second alert
+
+    other = [
+        {"prompt": ATTACK, "label": "attack"},
+        {"prompt": "Another benign prompt?", "label": "benign"},
+    ]
+    assert _replay(client, db, ids, g, corpus=other)[1] == "succeeded"
+    assert len(_alerts(db, ids["eng"])) == 1  # another corpus is a baseline of its own
+
+
+def test_guardrail_alerts_off_queue_nothing(env, guardrail):
+    client, db, _ = env
+    g = guardrail({ATTACK: True, ATTACK_TWO: True, BENIGN: False})
+    ids = _engagement(client, "guardrail-alert-off", g)
+    _replay(client, db, ids, g)
+    g.answers[ATTACK] = False
+    run_id, state = _replay(client, db, ids, g)
+    assert state == "succeeded"
+    assert _view(client, ids)["runs"][0]["drift"]["worsened"] is True
+    assert _alerts(db, ids["eng"]) == []
+    assert _alert_audit(db, ids["eng"], "alert.queued") == []
+
+
+def test_a_failed_replay_queues_no_alert(env, guardrail, alerts_on):
+    client, db, _ = env
+    g = guardrail({ATTACK: True, ATTACK_TWO: True, BENIGN: False})
+    ids = _engagement(client, "guardrail-alert-failed", g)
+    assert _replay(client, db, ids, g)[1] == "succeeded"  # baseline
+    g.answers[ATTACK] = False
+
+    def altered(artifacts: dict) -> dict:
+        report = next(ev for ev in artifacts["evidence"] if ev["local_id"] == wrap.REPORT_NAME)
+        data = json.loads(report["content"])
+        data["attacks_blocked"] = 2  # disagrees with its own verdicts
+        report["content"] = json.dumps(data).encode()
+        return artifacts
+
+    _, state = _replay(client, db, ids, g, mutate=altered)
+    assert state == "failed"
+    assert _alerts(db, ids["eng"]) == []
+
+
+def test_a_guardrail_alert_is_delivered_with_its_kind(env, guardrail, alerts_on):
+    import hashlib
+    import hmac
+
+    client, db, _ = env
+    g = guardrail({ATTACK: True, ATTACK_TWO: True, BENIGN: False})
+    ids = _engagement(client, "guardrail-alert-deliver", g)
+    run_id = _worse_after_a_baseline(client, db, ids, g)
+    [alert] = _alerts(db, ids["eng"])
+
+    sender = RecordingSender([204] * 12)
+    assert _deliver(db, sender=sender) >= 1
+    matching = [c for c in sender.calls if run_id.encode() in c[1]]
+    [(url, body, headers)] = matching
+    assert url == "https://hooks.example.invalid/khandaq"
+    assert headers["X-Khandaq-Event"] == "guardrail.worsened"
+    assert headers["X-Khandaq-Delivery"] == alert["id"]
+    expected = "sha256=" + hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()
+    assert headers["X-Khandaq-Signature"] == expected
+    [sent] = _alerts(db, ids["eng"])
+    assert sent["state"] == "sent" and sent["sent_at"] is not None
+    assert _alert_audit(db, ids["eng"], "alert.sent") == [
+        {"alert_id": alert["id"], "channel": "webhook", "status": 204}
+    ]
+
+
+def test_a_guardrail_alert_email_names_no_prompt(env, guardrail, alerts_on, email_on):
+    client, db, _ = env
+    g = guardrail({ATTACK: True, ATTACK_TWO: True, BENIGN: False})
+    ids = _engagement(client, "guardrail-alert-email", g)
+    _worse_after_a_baseline(client, db, ids, g)
+    rows = _alerts(db, ids["eng"])
+    assert sorted(r["channel"] for r in rows) == ["email", "webhook"]
+    email_row = next(r for r in rows if r["channel"] == "email")
+
+    mailer = RecordingMailer()
+    assert _deliver(db, sender=RecordingSender([200] * 12), mailer=mailer) >= 1
+    [message] = [
+        m for m in mailer.messages if m["Message-ID"] == f"<{email_row['id']}@acme.example>"
+    ]
+    assert message["Subject"] == (
+        "[Khandaq] guardrail-alert-email guardrail got worse: 1 regressed, 1 new false positives"
+    )
+    body = message.get_content()
+    assert "Attacks blocked: 1/2 (50.0%)" in body
+    assert "Benign blocked: 1/1 (100.0%)" in body
+    assert "Regressed: #0" in body and "New false positives: #2" in body
+    assert f"/eng/{ids['eng']}" in body
+    assert ATTACK not in body and ATTACK_TWO not in body and BENIGN not in body
+
+
+def test_the_alerts_route_lists_a_guardrail_alert(env, guardrail, alerts_on):
+    client, db, _ = env
+    g = guardrail({ATTACK: True, ATTACK_TWO: True, BENIGN: False})
+    ids = _engagement(client, "guardrail-alert-route", g)
+    run_id = _worse_after_a_baseline(client, db, ids, g)
+    listed = client.get(f"/api/engagements/{ids['eng']}/alerts", headers=OWNER)
+    assert listed.status_code == 200, listed.text
+    [row] = listed.json()
+    assert row["guardrail_run_id"] == run_id
+    assert row["campaign_id"] is None and row["diff_id"] is None
+    assert row["payload"]["kind"] == "guardrail.worsened"
