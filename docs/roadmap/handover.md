@@ -190,7 +190,7 @@ feature is off until the key is set on the api and the worker.
 
 **Further out (R2/R3 forecast):** ART on a Docker host end to end (spec 035 is done, 2026-11-23, but
 its image has not run in a real container yet); more estimators and ART's other families; supply chain
-(ModelScan and ModelAudit on a Docker host; the console prepares and starts offline runs since specs 038 and 039; ModelAudit is the second scanner since spec 040 and the API compares the two since spec 041, the console shows it since spec 042 and the exported report carries it since spec 043; then AI-BOM); the guardrail-regression harness is in since spec 045 (the console view in spec 046, the report section in spec 047); IR/forensics trace import;
+(ModelScan and ModelAudit on a Docker host; the console prepares and starts offline runs since specs 038 and 039; ModelAudit is the second scanner since spec 040 and the API compares the two since spec 041, the console shows it since spec 042 and the exported report carries it since spec 043; the engagement's AI-BOM is an export in CycloneDX 1.7 JSON since spec 044); the guardrail-regression harness is in since spec 045 (the console view in spec 046, the report section in spec 047); IR/forensics trace import;
 findings → detections; SSO/SCIM and multi-node adapter runners for production.
 
 ## 8. Open decisions owed to the owner
