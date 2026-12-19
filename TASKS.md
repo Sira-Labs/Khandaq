@@ -826,6 +826,38 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       tests that need password auth (the local Postgres runs with trust). Next: the remaining
       "not done" follow-ups of spec 045/047.
 
+### Sprint 10 — forensics (phase 10)
+
+- [x] S10-1 — spec 049 OTel GenAI traces imported, and the incident timeline (nightly run of
+      2026-12-19, UTC): `POST /api/engagements/{id}/traces/import` (role `owner`/`operator`)
+      takes an OpenTelemetry GenAI trace export (OTLP JSON, spans with `gen_ai.*` attributes) or
+      a Langfuse trace export (one trace with `observations`, or several under `traces`;
+      `GENERATION` observations), detected from the body; 2,000,000-byte limit (413), malformed
+      kept span or unknown format refused whole (422), nothing stored or audited. Two tables
+      (migration `0017_incident_traces`): `trace_imports` (source, payload digest and size, the
+      span counts, importing user) and `incident_spans` (ids, timing, operation/system/model,
+      status, token counts, `content_sha256`; unique `(engagement_id, trace_id, span_id)`, so a
+      re-import only counts duplicates). Only the documented scalars are read: `gen_ai.system`
+      (else `gen_ai.provider.name`), `gen_ai.operation.name`, `gen_ai.request.model` (else
+      `gen_ai.response.model`), the input/output token attributes (also the deprecated
+      `prompt_tokens`/`completion_tokens`); prompts, completions, messages and tools are never
+      read — `content_sha256` is the digest of what the span carried (canonical JSON of the OTel
+      attributes, or of Langfuse `input`/`output`). `GET …/traces` lists traces newest last span
+      first (spans, first/last time, models, error spans, token sums), `GET …/traces/{trace_id}`
+      one trace's spans in time order (404 across engagements), `GET …/incident-timeline`
+      merges canonical findings (at their run's `ended_at`, else `started_at`, else the
+      finding's `created_at`) and spans by time, finding before span at the same instant, with
+      `from`/`to` (inclusive; reversed or zoneless is 422), `trace_id` (spans only then) and
+      `limit` with `truncated`. Decisions: telemetry is engagement metadata, not evidence —
+      nothing is sealed into the ledger and no report pin covers it; an accepted import writes
+      one `traces.imported` audit entry with the counts and no text; a Langfuse observation that
+      names another `traceId` than its trace is refused; a time without a zone is refused.
+      API only (no console, no console page); no schema change to existing tables. Tests:
+      `api/tests/test_traces.py` (23 cases incl. the 8 malformed-span variants), migration
+      `0017` in `test_migrations.py`, revision and table list in `test_schema.py`. Next: the
+      console view (spec 050), then the remaining "not done" follow-ups of spec 045/047 and
+      sprint 11.
+
 ### Dependency maintenance (nightly runs, ADR-0018)
 
 - 2026-11-14: merged Dependabot #67 (serde_json 1.0.154), #73 (python-minor group: fastapi 0.162,

@@ -50,7 +50,9 @@ corpus against the guardrail check endpoint of an `agent` target, records what e
 drift against the previous run of the same corpus. The console shows that view per `agent`
 target since spec 046 and the exported report carries the harness for every `agent` target
 (spec 047). A replay that got worse than the previous one of the same corpus queues the same
-alerts as a worsened campaign diff, on the webhook and by email (spec 048).
+alerts as a worsened campaign diff, on the webhook and by email (spec 048). Sprint 10 has begun:
+an OpenTelemetry GenAI or Langfuse trace export is imported into an engagement and read as an
+incident timeline beside its findings (spec 049, API); the console view is next.
 
 ## R1 — the spine
 
@@ -127,6 +129,15 @@ Exit (**R2 done**): continuous monitoring with regression alerts; coverage acros
 | 10 | IR/forensics: OTel GenAI / Langfuse trace import → incident timelines (phase 10) |
 | 11 | Findings → detections; full framework/Navigator exports |
 | 12 | SSO/SCIM, API-token hardening, multi-node adapter runners, production promotion |
+
+### Sprint 10 — forensics (phase 10)
+| Story | Spec | Pri |
+|---|---|---|
+| S10-1 Trace import (OTel GenAI and Langfuse) and the incident timeline (API) | 049 | M |
+| S10-2 The traces and the incident timeline in the console | 050 (to write) | S |
+
+Exit: the trace export of an incident is imported into an engagement and its spans line up with
+the engagement's findings in time order, without any prompt text stored.
 
 ## Actuals and forecast
 

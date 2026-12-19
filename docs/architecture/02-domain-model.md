@@ -130,6 +130,16 @@ technical report (each finding with evidence refs and mappings), exported to HTM
 MITRE ATLAS Navigator layer. A report pins the ledger root hash of the evidence it relies on, so it
 is verifiable.
 
+### Imported traces & Incident timeline (spec 049)
+An engagement can import runtime telemetry — an OpenTelemetry GenAI trace export (OTLP JSON, spans
+with `gen_ai.*` attributes) or a Langfuse trace export — as `TraceImport` rows and their kept spans
+as `IncidentSpan` rows: identifiers (`trace_id`, `span_id`, `parent_span_id`), timing, the
+documented `gen_ai.*` scalars (system, operation, model), status, token counts and a digest of what
+the span carried. The prompt and completion text is never stored. The incident timeline is a
+read-only view that merges the engagement's canonical findings and the imported spans in time
+order. Imported telemetry is engagement metadata, not evidence: it is not sealed in the ledger and
+no report pin covers it.
+
 ### User, Role, AuditLog
 Users are authenticated via OIDC (ADR-0005). Authorisation is role-based **per engagement**
 (`owner`, `operator`, `analyst`, `viewer`) on top of org-level roles, enforced server-side
