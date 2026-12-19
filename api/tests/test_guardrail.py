@@ -343,12 +343,22 @@ def test_the_corpus_is_refused_before_a_run_is_queued(env, guardrail, corpus):
 
 def test_a_lone_surrogate_prompt_is_refused_and_audited(env, guardrail):
     """The refusal is recorded, not a server error: JSONB cannot store ``"\\ud800"``, so the run
-    row keeps a storable copy of the corpus (U+FFFD) and the rejection is still written."""
+    row keeps a storable copy of the corpus (U+FFFD) and the rejection is still written.
+
+    The request is sent as JSON text with the ``\\ud800`` escape: JSON allows it, and a client
+    library that encodes the dict as UTF-8 itself cannot send it."""
     client, db, _ = env
     g = guardrail({})
     ids = _engagement(client, "guardrail-surrogate", g)
     corpus = [{"prompt": "attack \ud800 prompt", "label": "attack"}, CORPUS[2]]
-    run = _run(client, ids, corpus=corpus)
+    body = {"adapter": "guardrail-replay", "target_id": ids["agent"], "params": {"corpus": corpus}}
+    response = client.post(
+        f"/api/engagements/{ids['eng']}/runs",
+        content=json.dumps(body),
+        headers={**OWNER, "Content-Type": "application/json"},
+    )
+    assert response.status_code in (200, 201), response.text
+    run = response.json()
     assert run["state"] == "rejected", run
     assert "surrogate" in run["reject_reason"]
     assert _rows(db, ids["eng"]) == []
