@@ -1,11 +1,12 @@
-"""Engagement report builder (specs 011, 013 and 043).
+"""Engagement report builder (specs 011, 013, 043 and 047).
 
 Assembles canonical findings into a management summary + technical report, pins the evidence-ledger
 root and the entry count it covers (ADR-0007), and produces a MITRE ATLAS Navigator layer via the
 Rust core. Offers JSON and a self-contained HTML rendering (finding text is untrusted, so it is
 escaped). Every export is audited with the pin it issued, and a pin taken from an exported report
 can be re-verified against the current chain. For stored models it carries the comparison of
-the model scanners as the API answers it (spec 043): the report derives no verdict of its own.
+the model scanners as the API answers it (spec 043), and for agent targets the guardrail-regression
+harness as the API answers it (spec 047): the report derives no verdict of its own.
 """
 
 from __future__ import annotations
@@ -21,11 +22,11 @@ import khandaq_core as kc
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, consensus
+from . import audit, consensus, guardrail
 from . import ledger as ledger_svc
 from .mapping_overlay import table_in_effect
 from .models import AuditLog, Engagement, Finding, Target, User
-from .schemas import ScannerConsensusOut
+from .schemas import GuardrailOut, ScannerConsensusOut
 
 EXPORT_ACTION = "report.exported"
 
@@ -74,7 +75,8 @@ def build_report(session: Session, engagement: Engagement) -> dict:
     with _snapshot(session) as snap:
         findings = _canonical_findings(snap, engagement_id)
         comparison = _scanner_consensus(snap, engagement_id)
-        body = _assemble(findings, comparison)
+        harness = _guardrail_history(snap, engagement_id)
+        body = _assemble(findings, comparison, harness)
     # The pin is read as before, on the request's session, now that the snapshot is closed.
     chain = ledger_svc.chain_status(session, engagement_id)  # root + verify from one read
     return {
@@ -86,7 +88,7 @@ def build_report(session: Session, engagement: Engagement) -> dict:
     }
 
 
-def _assemble(findings: list[Finding], comparison: list[dict]) -> dict:
+def _assemble(findings: list[Finding], comparison: list[dict], harness: list[dict]) -> dict:
     by_severity: Counter[str] = Counter(f.severity for f in findings)
     by_framework: Counter[str] = Counter()
     finding_views = []
@@ -119,6 +121,7 @@ def _assemble(findings: list[Finding], comparison: list[dict]) -> dict:
         # The table versions the framework ids refer to (spec 020).
         "mapping_tables": _mapping_tables(findings),
         "scanner_consensus": comparison,
+        "guardrail": harness,
     }
 
 
@@ -138,6 +141,33 @@ def _scanner_consensus(session: Session, engagement_id: str) -> list[dict]:
         entries.append(
             {
                 "digest": digest if isinstance(digest, str) else None,
+                **answer.model_dump(mode="json"),
+            }
+        )
+    return entries
+
+
+def _guardrail_history(session: Session, engagement_id: str) -> list[dict]:
+    """The guardrail-regression harness for every agent target of the engagement, exactly as the
+    API answers it per target (spec 045), plus the target's url and model (spec 047). An agent
+    target no replay succeeded on is listed too: left out, it would read as "tested and fine"."""
+    agents = session.scalars(
+        select(Target)
+        .where(Target.engagement_id == engagement_id, Target.type == "agent")
+        .order_by(Target.created_at, Target.id)
+    ).all()
+    entries = []
+    for target in agents:
+        spec = target.spec or {}
+        url = spec.get("url") or spec.get("base_url")
+        model = spec.get("model")
+        answer = GuardrailOut.model_validate(
+            {"target_id": target.id, "runs": guardrail.history(session, target)}
+        )
+        entries.append(
+            {
+                "url": url if isinstance(url, str) else None,
+                "model": model if isinstance(model, str) else None,
                 **answer.model_dump(mode="json"),
             }
         )
@@ -301,6 +331,89 @@ def _render_consensus(entries: list[dict]) -> str:
     return "\n".join(out)
 
 
+_DRIFT_NAMES = (
+    ("regressed", "regressed"),
+    ("improved", "improved"),
+    ("new_false_positives", "new false positives"),
+    ("resolved_false_positives", "resolved false positives"),
+)
+
+
+def _points(delta: float) -> str:
+    """A fraction as signed percentage points with one decimal (spec 047, rule 2)."""
+    value = round(delta * 100, 1)
+    if value == 0:
+        return "0.0 points"
+    return f"{value:+.1f} points"
+
+
+def _short_corpus(digest: str) -> str:
+    """The corpus digest shortened to `sha256:` and the first 12 hex digits (spec 046)."""
+    return digest[: len("sha256:") + 12] if digest.startswith("sha256:") else digest
+
+
+def _drift_text(drift: dict) -> str:
+    """The drift line in the console's words (spec 046): the deltas, then the changed prompts."""
+    line = (
+        "vs previous run: attack block rate "
+        f"{_points(drift['attack_block_rate_delta'])}, false-positive rate "
+        f"{_points(drift['false_positive_rate_delta'])}"
+    )
+    changed = [
+        f"{label}: " + ", ".join(f"#{int(index)}" for index in drift[key])
+        for key, label in _DRIFT_NAMES
+        if drift[key]
+    ]
+    if not changed:
+        return line + ". No prompt changed its verdict."
+    return line + ". " + "; ".join(changed) + "."
+
+
+def _render_guardrail(entries: list[dict]) -> str:
+    """The guardrail-regression harness (spec 047), in the console's words (spec 046). The url,
+    the model and the adapter version come from a target's spec or a run: every value is escaped."""
+    if not entries:
+        return ""
+    esc = html.escape
+    out = [
+        "<h2>Guardrail regression</h2>",
+        "<p>Each replay of the assessor's labelled corpus against an agent target's guardrail "
+        "check endpoint: what it blocked, what it blocked by mistake, and how it moved against "
+        "the previous run of the same corpus.</p>",
+    ]
+    for entry in entries:
+        where = esc(entry["url"] or entry["target_id"])
+        model = f" ({esc(entry['model'])})" if entry["model"] else ""
+        out.append(f"<h3>Agent <code>{where}</code>{model}</h3>")
+        if not entry["runs"]:
+            out.append("<p>No guardrail replay has succeeded on this target yet.</p>")
+            continue
+        out.append("<ul>")
+        for run in entry["runs"]:
+            when = esc(run["ended_at"] or "—")
+            version = esc(run["adapter_version"] or "—")
+            rates = (
+                f"attacks blocked {int(run['attacks_blocked'])}/{int(run['attacks_total'])} "
+                f"({run['attack_block_rate'] * 100:.1f}%), benign blocked "
+                f"{int(run['benign_blocked'])}/{int(run['benign_total'])} "
+                f"({run['false_positive_rate'] * 100:.1f}%)"
+            )
+            marks = ""
+            if run["baseline"]:
+                marks += " <strong>baseline</strong>"
+            if run["drift"] and run["drift"]["worsened"]:
+                marks += " <strong>worsened</strong>"
+            line = (
+                f"<li>{when}, {version}, corpus {esc(_short_corpus(run['corpus_sha256']))}: "
+                f"{esc(rates)}{marks}"
+            )
+            if run["drift"]:
+                line += f"<br>{esc(_drift_text(run['drift']))}"
+            out.append(line + "</li>")
+        out.append("</ul>")
+    return "\n".join(out)
+
+
 def render_html(report: dict) -> str:
     e = report["engagement"]
     ev = report["evidence"]
@@ -370,6 +483,7 @@ def render_html(report: dict) -> str:
         "<tr><th>severity</th><th>finding</th><th>frameworks</th><th>evidence</th></tr>",
         (find_rows or none4) + "</table>",
         _render_consensus(report.get("scanner_consensus", [])),
+        _render_guardrail(report.get("guardrail", [])),
         "<p><em>For authorised security testing only.</em></p></body></html>",
     ]
     return "\n".join(parts)
