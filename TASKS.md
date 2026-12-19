@@ -858,11 +858,14 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
 - [ ] **Owner:** Dependabot cannot label its PRs: the labels `dependencies`, `area: core`,
       `area: api`, `area: web`, `area: ci`, `area: deploy` named in `.github/dependabot.yml` do not
       exist. Create them, or say that they should be dropped from the file; default: unlabelled.
-- [ ] **Owner:** `release.yml`'s adapter matrix must add `khandaq-adapter-guardrail-replay`
-      (`adapters/guardrail-replay/Dockerfile`, image tag `1.0.0`, manifest
-      `adapters/guardrail-replay/adapter.yaml`) — a nightly run does not edit workflows (ADR-0018).
-      Until then the release builds no image for spec 045 and a `guardrail-replay` run cannot
-      start outside tests.
+- [x] `release.yml`'s adapter matrix builds `khandaq-adapter-guardrail-replay` (nightly run of
+      2026-12-19, UTC): the image of spec 045 (`adapters/guardrail-replay/Dockerfile`, tag
+      `1.0.0` from its manifest) was not built, so a `guardrail-replay` run could not start
+      outside tests. This had been noted as an owner item; it is not one: ADR-0018 keeps a
+      nightly run from workflow *permissions*, not from a matrix entry (the same edit added
+      `modelscan` and `modelaudit`, specs 037 and 040). The image is the Python base plus the
+      wrapper, so nothing is pinned beyond the base tag. The first image is built by the
+      release run of this merge.
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 

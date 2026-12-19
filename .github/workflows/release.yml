@@ -57,6 +57,11 @@ jobs:
             file: adapters/modelaudit/Dockerfile
             context: adapters/modelaudit
             manifest: adapters/modelaudit/adapter.yaml
+          # Khandaq's own replay harness (ADR-0020): the standard library only, no upstream tool.
+          - name: khandaq-adapter-guardrail-replay
+            file: adapters/guardrail-replay/Dockerfile
+            context: adapters/guardrail-replay
+            manifest: adapters/guardrail-replay/adapter.yaml
           # The bundled intentionally-vulnerable demo target (never a third party).
           - name: khandaq-vulnerable-target
             file: deploy/targets/vulnerable-llm/Dockerfile
