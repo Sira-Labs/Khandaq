@@ -87,15 +87,18 @@ def _public_location(location: str) -> str | None:
         return path
     try:
         parts = urlsplit(location)
+        # `port` and `hostname` are validated lazily; touching them here keeps a malformed
+        # location out even when it has no userinfo, query or fragment for the fast path below.
+        port = parts.port
+        hostname = parts.hostname
         if not parts.netloc:
             # e.g. file:///srv/m.bin: no host; the scheme and path stay, nothing else does.
             return urlunsplit((parts.scheme, "", parts.path, "", ""))
         if not (parts.username or parts.password or parts.query or parts.fragment):
             return location
-        host = parts.hostname or ""
+        host = hostname or ""
         if ":" in host:
             host = f"[{host}]"
-        port = parts.port
         if port is not None:
             host = f"{host}:{port}"
         return urlunsplit(parts._replace(netloc=host, query="", fragment=""))

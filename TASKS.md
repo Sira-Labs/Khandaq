@@ -650,7 +650,7 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       status, affecting its target's component or the engagement root, recorded mappings as
       properties). Read from one `REPEATABLE READ` snapshot like the report; answered as
       `application/vnd.cyclonedx+json`; audited `bom.exported` (spec version, counts) and
-      committed before the response. Any member may export. 12 unit tests and 7 Postgres
+      committed before the response. Any member may export. 17 unit tests and 7 Postgres
       tests; the whole api suite (759 tests) passed against Postgres 16 locally and a sample
       validated against the official CycloneDX 1.7 JSON schema. Decisions: the engagement is
       `metadata.component` (`application`, `bom-ref engagement:<id>`); a component is named by
@@ -715,6 +715,7 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       engagement's cap it is held back like a `forwarder_paced` one — only one rate-holding run
       of an engagement runs at a time (`AdapterManifest.holds_rate_per_run`, spec 032 §6 and
       spec 045 §8; `test_a_capped_engagement_runs_one_rate_holding_run_at_a_time`). Next in the
+      sprint: the harness in the console, then the report.
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,

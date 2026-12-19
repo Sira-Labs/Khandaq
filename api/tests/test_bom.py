@@ -362,10 +362,14 @@ def test_a_malformed_location_is_left_out_instead_of_failing_the_export():
         "https://host:abc/model?sig=1",
         "https://[broken/model?sig=1",
         "https://host:99999/model?sig=1",
+        # No query or fragment: these take the fast path unless the port is checked first.
+        "https://host:abc/model",
+        "https://[broken/model",
+        "//host:99999/model",
     ]
     targets = [_target(f"tgt_{i}", "dataset", {"location": loc}) for i, loc in enumerate(bad)]
     doc = _build(targets=targets)
-    assert len(doc["components"]) == 3
+    assert len(doc["components"]) == len(bad)
     for component in doc["components"]:
         assert "khandaq:location" not in _props(component)
     text = json.dumps(doc)
