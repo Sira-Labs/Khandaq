@@ -707,3 +707,148 @@ def test_0016_allows_a_guardrail_alert_and_keeps_the_campaign_alerts():
     with pytest.raises(RuntimeError, match="guardrail alerts"):
         migrate.downgrade(url=TEST_URL, revision="0015_guardrail_runs")
     eng.dispose()
+
+
+# --- 0017: incident traces (spec 049) -----------------------------------------------------------
+
+
+def test_0017_creates_the_trace_tables_an_upgraded_install_lacks():
+    """An install at 0016 has neither trace table (0001's create_all ran before the models
+    existed); 0017 must build both the models describe, constraints included."""
+    from khandaq import migrate
+
+    eng = create_engine(TEST_URL, future=True)
+    with eng.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+    migrate.upgrade(url=TEST_URL)
+    migrate.downgrade(url=TEST_URL, revision="0016_guardrail_alert")  # a spec 048 install
+    tables = set(inspect(eng).get_table_names())
+    assert "trace_imports" not in tables and "incident_spans" not in tables
+
+    migrate.upgrade(url=TEST_URL)
+
+    inspector = inspect(eng)
+    imports = {c["name"]: c for c in inspector.get_columns("trace_imports")}
+    assert set(imports) == {
+        "id",
+        "engagement_id",
+        "source",
+        "payload_sha256",
+        "payload_bytes",
+        "spans_total",
+        "spans_kept",
+        "spans_stored",
+        "spans_duplicate",
+        "spans_skipped",
+        "traces",
+        "imported_by",
+        "created_at",
+    }
+    assert not any(c["nullable"] for c in imports.values())
+    spans = {c["name"]: c for c in inspector.get_columns("incident_spans")}
+    assert set(spans) == {
+        "id",
+        "engagement_id",
+        "import_id",
+        "trace_id",
+        "span_id",
+        "parent_span_id",
+        "name",
+        "operation",
+        "system",
+        "model",
+        "status",
+        "started_at",
+        "ended_at",
+        "input_tokens",
+        "output_tokens",
+        "content_sha256",
+        "created_at",
+    }
+    nullable = {name for name, column in spans.items() if column["nullable"]}
+    assert nullable == {
+        "parent_span_id",
+        "operation",
+        "system",
+        "model",
+        "input_tokens",
+        "output_tokens",
+    }
+    checks = {c["name"] for c in inspector.get_check_constraints("trace_imports")}
+    assert {
+        "ck_trace_imports_source",
+        "ck_trace_imports_payload_bytes",
+        "ck_trace_imports_counts",
+        "ck_trace_imports_counts_add_up",
+    } <= checks
+    span_checks = {c["name"] for c in inspector.get_check_constraints("incident_spans")}
+    assert {
+        "ck_incident_spans_status",
+        "ck_incident_spans_time_order",
+        "ck_incident_spans_tokens",
+    } <= span_checks
+    unique = {tuple(u["column_names"]) for u in inspector.get_unique_constraints("incident_spans")}
+    assert ("engagement_id", "trace_id", "span_id") in unique
+
+    # A span already stored is history the downgrade must not drop.
+    with eng.begin() as conn:
+        conn.execute(text("INSERT INTO users (id, email) VALUES ('mig_u', 'mig017@test')"))
+        conn.execute(
+            text(
+                "INSERT INTO engagements (id, name, owner_user_id) "
+                "VALUES ('mig_e', 'mig17', 'mig_u')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO trace_imports (id, engagement_id, source, payload_sha256, "
+                "payload_bytes, spans_total, spans_kept, spans_stored, spans_duplicate, "
+                "spans_skipped, traces, imported_by) VALUES ('mig_i', 'mig_e', 'otel-genai', "
+                "'sha256:0', 1, 1, 1, 1, 0, 0, 1, 'mig_u')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO incident_spans (id, engagement_id, import_id, trace_id, span_id, "
+                "name, status, started_at, ended_at, content_sha256) VALUES ('mig_s', 'mig_e', "
+                "'mig_i', 't', 's', 'chat', 'ok', now(), now(), 'sha256:0')"
+            )
+        )
+    with pytest.raises(RuntimeError, match="imported spans"):
+        migrate.downgrade(url=TEST_URL, revision="0016_guardrail_alert")
+
+    # The schema refuses a bad source, counts that do not add up, and one span twice.
+    from sqlalchemy.exc import IntegrityError
+
+    bad = (
+        "INSERT INTO trace_imports (id, engagement_id, source, payload_sha256, payload_bytes, "
+        "spans_total, spans_kept, spans_stored, spans_duplicate, spans_skipped, traces, "
+        "imported_by) VALUES ('mig_x', 'mig_e', :source, 'sha256:0', 1, 1, 1, :stored, "
+        ":duplicate, :skipped, 1, 'mig_u')"
+    )
+    with pytest.raises(IntegrityError), eng.begin() as conn:
+        conn.execute(
+            text(bad),
+            {"source": "pirate", "stored": 1, "duplicate": 0, "skipped": 0},
+        )
+    with pytest.raises(IntegrityError), eng.begin() as conn:
+        conn.execute(
+            text(bad),
+            {"source": "langfuse", "stored": 0, "duplicate": 0, "skipped": 0},
+        )
+    with pytest.raises(IntegrityError), eng.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO incident_spans (id, engagement_id, import_id, trace_id, span_id, "
+                "name, status, started_at, ended_at, content_sha256) VALUES ('mig_s2', 'mig_e', "
+                "'mig_i', 't', 's', 'chat', 'ok', now(), now(), 'sha256:0')"
+            )
+        )
+
+    # An import record alone (an accepted export with no kept span) is history too.
+    with eng.begin() as conn:
+        conn.execute(text("DELETE FROM incident_spans"))
+    with pytest.raises(RuntimeError, match="import records"):
+        migrate.downgrade(url=TEST_URL, revision="0016_guardrail_alert")
+    eng.dispose()
