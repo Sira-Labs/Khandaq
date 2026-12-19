@@ -60,14 +60,17 @@ moved — without reading the JSON.
    so; it is not hidden.
 5. **It follows the runs.** The panel reads the engagement's runs (the same query as the runs
    panel: one request, one poll) and reads a target's history only after that answer has
-   arrived. The history query is keyed on the final `guardrail-replay` runs of the engagement: a
-   replay that finishes makes a new key, so the history is read again after it — also while an
-   earlier read is still in flight, where a plain invalidation hands back that same read. The
-   ledger, the findings and the comparison are refreshed by the runs panel as before; the
-   guardrail history needs no invalidation.
+   arrived. While that answer is pending each block shows `Loading…`; when the runs request
+   fails the panel shows its error (`role="alert"`) and no history is read — the blocks are not
+   left silently empty — and the history is read as usual once the runs answer arrives. The
+   history query is keyed on the final `guardrail-replay` runs of the engagement: a replay
+   that finishes makes a new key, so the history is read again after it — also while an earlier
+   read is still in flight, where a plain invalidation hands back that same read. The ledger,
+   the findings and the comparison are refreshed by the runs panel as before; the guardrail
+   history needs no invalidation.
 6. **Errors are shown per target.** A failed request (404, 409 for a target that is no longer an
    `agent` target, a 5xx) shows the API's message for that target; the other targets' blocks are
-   unaffected.
+   unaffected. A failed runs request is not a target's error: it is shown once for the panel.
 7. **Invariant.** The panel only reads. It starts no run, enters no corpus and changes no
    finding.
 
@@ -91,7 +94,8 @@ Unit (`web/src/__tests__/guardrail.test.tsx`): `shows each run's rates, the base
 drift with its changed prompts`, `shows the API's worsened flag and not a verdict of its own`,
 `says so for an agent target without a run and hides the panel without one`,
 `shows markup from the API as text and has no control`, `shows the API's error for one target
-and the other target's runs`, `keys the history on the final replay runs only`, `reads the
+and the other target's runs`, `shows that the runs list is loading or failed, and reads the
+history once it arrives`, `keys the history on the final replay runs only`, `reads the
 history after the runs list, and again when a replay is final`. Unit
 (`web/src/__tests__/runs.test.tsx`): the finished-run refresh invalidates the ledger, the
 findings and the comparison and leaves the guardrail history to its key. Unit

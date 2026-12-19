@@ -88,11 +88,13 @@ function TargetGuardrail({
   target,
   replays,
   ready,
+  waiting,
 }: {
   engagementId: string;
   target: Target;
   replays: string;
   ready: boolean;
+  waiting: boolean;
 }) {
   // Keyed on the final guardrail replays: a replay that has just finished makes a new key, so the
   // history is read afresh after it — even when an earlier read was still in flight, where a
@@ -105,7 +107,7 @@ function TargetGuardrail({
   return (
     <div className="rounded border border-white/10 p-3" data-testid={`guardrail-${target.id}`}>
       <h3 className="mb-1 text-sm font-semibold">{launcherTargetLabel(target)}</h3>
-      {q.isLoading && <p className="text-sm text-[var(--muted)]">Loading…</p>}
+      {(waiting || q.isLoading) && <p className="text-sm text-[var(--muted)]">Loading…</p>}
       {q.error && (
         <p className="text-sm text-red-400" role="alert">
           Could not load the guardrail runs: {q.error.message}
@@ -147,6 +149,13 @@ export function GuardrailPanel({ engagementId, targets }: { engagementId: string
         Each replay of a labelled corpus against an agent target's guardrail: the attacks it blocked, the
         benign prompts it blocked, and what changed against the previous run of the same corpus.
       </p>
+      {/* The history waits for the runs list (spec 046 §5): without it nothing is read, so a
+          failed runs request is said here rather than leaving the blocks silently empty. */}
+      {runs.error && (
+        <p className="mb-3 text-sm text-red-400" role="alert">
+          Could not load the runs the guardrail history depends on: {runs.error.message}
+        </p>
+      )}
       <div className="space-y-3">
         {agents.map((t) => (
           <TargetGuardrail
@@ -155,6 +164,7 @@ export function GuardrailPanel({ engagementId, targets }: { engagementId: string
             target={t}
             replays={replays}
             ready={runs.data !== undefined}
+            waiting={runs.isPending}
           />
         ))}
       </div>

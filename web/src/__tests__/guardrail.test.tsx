@@ -246,6 +246,35 @@ describe("guardrail regression panel (spec 046)", () => {
     expect(await screen.findAllByTestId("guardrail-run")).toHaveLength(2);
   });
 
+  it("shows that the runs list is loading or failed, and reads the history once it arrives", async () => {
+    api.listRuns.mockReset();
+    let fail: (e: Error) => void = () => {};
+    api.listRuns.mockReturnValueOnce(
+      new Promise<Run[]>((_, reject) => {
+        fail = reject;
+      }),
+    );
+    api.guardrail.mockResolvedValue({ target_id: "tgt_a", runs: [BASELINE] });
+    const { qc } = show([AGENT]);
+    // While the runs answer is pending the block says it waits, and no history is requested.
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(api.guardrail).not.toHaveBeenCalled();
+    await act(async () => fail(new ApiError(503, "runs unavailable")));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load the runs the guardrail history depends on: runs unavailable",
+    );
+    expect(screen.queryByText("Loading…")).toBeNull();
+    expect(api.guardrail).not.toHaveBeenCalled();
+    // The runs answer arrives: the history is read as usual and the error is gone.
+    api.listRuns.mockResolvedValue([]);
+    await act(async () => {
+      await qc.refetchQueries({ queryKey: ["runs", "eng_1"] });
+    });
+    expect(await screen.findAllByTestId("guardrail-run")).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("formats a rate and a delta from the API's fraction", () => {
     expect(ratePercent(0.9)).toBe("90.0%");
     expect(ratePercent(0)).toBe("0.0%");

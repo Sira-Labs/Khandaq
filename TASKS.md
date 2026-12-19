@@ -702,6 +702,17 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       server error instead of a corpus refusal; both `check_corpus` validators (API and
       `adapters/guardrail-replay/wrap.py`) now refuse it as not text (spec 045: a prompt must be
       UTF-8 text).
+      Fourth review follow-up (CodeRabbit): a corpus prompt with a lone surrogate was refused
+      before the run row could be written — `runs.params` is JSONB and cannot hold `"\ud800"`,
+      so the flush raised and no `run.rejected` entry was written. The stored params now replace
+      each lone surrogate with U+FFFD (`runs.storable_params`, `test_a_lone_surrogate_param_is_stored_as_a_replacement_character`);
+      the refusal is still decided on the original params and audited
+      (`test_a_lone_surrogate_prompt_is_refused_and_audited`, Postgres). A failed runs list is
+      now said in the guardrail panel rather than leaving the blocks empty: each block shows
+      `Loading…` while the runs answer is pending, the panel shows the runs error once
+      (`role="alert"`) and reads no history until the runs answer arrives
+      (`shows that the runs list is loading or failed, and reads the history once it arrives`;
+      spec 046 §5–§6).
 - 2026-12-14 (dependencies): merged Dependabot #109 (serde 1.0.230, serde_json 1.0.157), #110
       (python-minor group: fastapi 0.167.0, sqlalchemy 2.1.10, cryptography 51.0.1, boto3
       1.44.23, ruff 0.17.7) and #111 (npm-minor group: react-query 5.108.7, jsdom 31.1.0,
