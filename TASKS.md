@@ -684,10 +684,11 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       derived from deltas or counts; a rate is `(rate * 100).toFixed(1)` with `%` and a delta
       is signed percentage points with one decimal (`0.0 points` when it rounds to zero);
       prompts appear by index only (the API has no prompt text); an agent target without a run
-      says so rather than being hidden; a finished run invalidates the `guardrail` query as it
-      does the comparison (spec 042); an error is shown per target with the API's message; the
-      panel has no control. Not done: the report section (next), a corpus entry in the console,
-      an alert on `worsened`. The console work is web only; the PR also carries the spec 045
+      says so rather than being hidden; the guardrail history is keyed on the engagement's
+      final replays (spec 046 §5; the runs panel no longer invalidates `guardrail`); an error
+      is shown per target with the API's message; the
+      panel has no control. Not done: a corpus entry in the console, an alert on `worsened` (the
+      report section arrived with spec 047). The console work is web only; the PR also carries the spec 045
       review follow-ups in `api/` and `adapters/` (`run_refusal` refuses a lone surrogate in a
       corpus prompt and a params key collision after sanitising; `runs.storable_params`
       stores a sanitised copy, U+FFFD for a lone surrogate or a NUL elsewhere in `params`,
