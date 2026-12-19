@@ -685,7 +685,7 @@ def test_0016_allows_a_guardrail_alert_and_keeps_the_campaign_alerts():
             text(
                 "INSERT INTO alert_outbox (id, engagement_id, campaign_id, diff_id, "
                 "guardrail_run_id, channel, payload, next_attempt_at) "
-                "VALUES ('alr_both', :e, :c, :d, :r, 'webhook', '{}', now())"
+                "VALUES ('alr_both', :e, :c, :d, :r, 'email', '{}', now())"
             ),
             {
                 "e": ids["engagement_id"],
