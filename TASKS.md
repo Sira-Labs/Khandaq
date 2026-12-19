@@ -640,6 +640,54 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       finding, report and console say "nothing that can be compared", not "no import": such
       a finding may be an import stored before subjects existed (review of #113, spec 042
       edited). Next in the sprint: AI-BOM, then the guardrail harness.
+- [x] S9-9 — spec 044 AI-BOM of an engagement (nightly run of 2026-12-18, UTC):
+      `GET /api/engagements/{id}/bom` returns a CycloneDX 1.7 ML-BOM built from stored state:
+      one component per `model_artifact` (`machine-learning-model`) and `dataset` (`data`)
+      target, with `hashes` only for content Khandaq holds (the sha256 checked at intake) and
+      properties for the declared digest, location, size, stored flag and the scanners that
+      ran; `metadata.tools` names Khandaq and every adapter and version with a succeeded run;
+      every canonical finding is a vulnerability (severity, analysis state from its triage
+      status, affecting its target's component or the engagement root, recorded mappings as
+      properties). Read from one `REPEATABLE READ` snapshot like the report; answered as
+      `application/vnd.cyclonedx+json`; audited `bom.exported` (spec version, counts) and
+      committed before the response. Any member may export. 17 unit tests and 7 Postgres
+      tests; the whole api suite (759 tests) passed against Postgres 16 locally and a sample
+      validated against the official CycloneDX 1.7 JSON schema. Decisions: the engagement is
+      `metadata.component` (`application`, `bom-ref engagement:<id>`); a component is named by
+      its target id because a target has no name — its identity is the digest; a declared
+      digest without stored content is a property, never a `hashes` entry; `serialNumber` is
+      uuid5 over the engagement and timestamp, so the same state at the same instant is the
+      same document; `analysis.state` maps fixed → resolved, false_positive → false_positive
+      and open/triaged/accepted_risk → in_triage; an LLM endpoint is no component, so findings
+      on it attach to the engagement root. No migration; `scope.py`, `runs.py`, `audit.py`,
+      the ledger and the evidence store are untouched. Not done: adapter-generated BOMs
+      (Cisco aibom, OWASP AIBOM Generator, ModelAudit `--sbom`) need a source tree or network
+      input and are their own spec; the console download; a signature or a ledger pin; SPDX
+      3.0 AI. Review of #114 (DeepSeek + GLM): tests now cover non-canonical and duplicate
+      findings (a second scan of the same finding yields one vulnerability), the document's
+      no-credential guarantee (a synthetic target credential set through the credential route
+      and the evidence key are absent) and the fail-closed audit write; the Khandaq tool
+      version is asserted against `__version__`; `khandaq:location` is emitted as a URL
+      without userinfo, query or fragment (a presigned URL's signature must not leave in the
+      BOM), a plain location keeps its path without query or fragment, and a location that does
+      not parse as a URL is left out instead of failing the export (review of #114: a
+      non-numeric port or an unbalanced IPv6 bracket raised `ValueError` in `_public_location`;
+      a vanished engagement row is a 404, not a 500); the route reads the engagement id before the snapshot
+      ends the request transaction; an unknown finding status fails the export instead of
+      falling back to `in_triage`; the spec notes that `id` is the rule id and may repeat —
+      `bom-ref` identifies a vulnerability. Second review follow-up (CodeRabbit): a
+      scheme-relative location (`//user:pw@host/p`) and a plain one (`user:secret@host/path`)
+      still carried their userinfo; a location with a host now loses it with or without a
+      scheme, and a plain location is cut at `userinfo@` in its first segment
+      (`test_a_scheme_relative_location_loses_its_userinfo`,
+      `test_a_plain_location_loses_its_userinfo`). Spec 044 states the remaining limit: a
+      secret inside a path segment cannot be told from a name and is not detected — a target's
+      location carries no credentials in its path. Third review follow-up (CodeRabbit, Major):
+      `_public_location` normalises the location as `urlsplit` does (strips leading C0 controls
+      and spaces, removes tab/CR/LF) before it classifies it, so ` https://user:pw@host/m` and
+      `ht\ttps://user:pw@host/m` take the host-form branch and lose the password instead of
+      leaving the plain branch raw (`test_a_location_with_leading_space_or_tab_carries_no_credentials`).
+      Next in the sprint: the guardrail-regression harness (phase 09).
 - [x] S9-10 — spec 045 the guardrail-regression harness (nightly run of 2026-12-18, UTC):
       `guardrail-replay` 1.0.0, Khandaq's own adapter (ADR-0020; no third-party tool and no
       shipped prompts), replays a labelled corpus of the assessor's from the run's params
