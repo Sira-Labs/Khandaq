@@ -382,15 +382,21 @@ class AuditLog(Base):
 
 
 class AlertOutbox(Base):
-    """An alert waiting for (or done with) delivery (spec 017). Queued in the transaction that
-    records its worsened diff, so a worker crash cannot lose it."""
+    """An alert waiting for (or done with) delivery (specs 017, 048). Queued in the transaction
+    that records its worsened campaign diff or guardrail replay, so a worker crash cannot lose it.
+    A row is either a campaign alert (``campaign_id`` and ``diff_id``) or a guardrail alert
+    (``guardrail_run_id``), never both."""
 
     __tablename__ = "alert_outbox"
     id: Mapped[str] = mapped_column(Text, primary_key=True, default=lambda: new_id("alr"))
     engagement_id: Mapped[str] = mapped_column(ForeignKey("engagements.id"), nullable=False)
-    campaign_id: Mapped[str] = mapped_column(ForeignKey("campaigns.id"), nullable=False)
-    diff_id: Mapped[str] = mapped_column(ForeignKey("campaign_diffs.id"), nullable=False)
-    # One row per channel per diff (spec 022): each is retried and audited on its own.
+    campaign_id: Mapped[str | None] = mapped_column(ForeignKey("campaigns.id"))
+    diff_id: Mapped[str | None] = mapped_column(ForeignKey("campaign_diffs.id"))
+    guardrail_run_id: Mapped[str | None] = mapped_column(
+        ForeignKey("guardrail_runs.run_id", name="fk_alert_outbox_guardrail_run")
+    )
+    # One row per channel per diff or guardrail run (specs 022, 048): each is retried and
+    # audited on its own.
     channel: Mapped[str] = mapped_column(Text, nullable=False, server_default="webhook")
     payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
     state: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
@@ -402,7 +408,15 @@ class AlertOutbox(Base):
     __table_args__ = (
         CheckConstraint("state in ('pending','sent','failed')", name="ck_alert_outbox_state"),
         CheckConstraint("channel in ('webhook','email')", name="ck_alert_outbox_channel"),
+        CheckConstraint(
+            "(diff_id IS NOT NULL)::int + (guardrail_run_id IS NOT NULL)::int = 1",
+            name="ck_alert_outbox_source",
+        ),
+        CheckConstraint(
+            "(diff_id IS NULL) = (campaign_id IS NULL)", name="ck_alert_outbox_campaign_pair"
+        ),
         UniqueConstraint("diff_id", "channel", name="uq_alert_outbox_diff_channel"),
+        UniqueConstraint("guardrail_run_id", "channel", name="uq_alert_outbox_guardrail_channel"),
         Index("ix_alert_outbox_due", "state", "next_attempt_at"),
     )
 

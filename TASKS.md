@@ -804,6 +804,27 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       escaped in the HTML. Not done: an alert on `worsened`, a stored (reusable) corpus, a
       corpus entry in the console. API only; no schema change. Next: the sprint's remaining
       open stories (AI-BOM, the console view of the harness).
+- [x] S9-13 — spec 048 alerts on a worsened guardrail replay (nightly run of 2026-12-19, UTC):
+      when a `guardrail-replay` run's drift against the previous run of the same corpus is
+      `worsened` (spec 045), `guardrail.record` queues one `alert_outbox` row per enabled channel
+      in the run's own transaction (migration `0016_guardrail_alert`): `campaign_id` and `diff_id`
+      become nullable beside a new `guardrail_run_id` (FK, unique per channel), with checks that
+      a row has exactly one source and `campaign_id` is set iff `diff_id` is. The payload is
+      `khandaq.alert/1` `kind: "guardrail.worsened"` with the engagement, the target id, the run
+      and previous-run ids, the corpus digest, the counts and rates, the drift (deltas and
+      prompt indices) and the engagement url — no prompt text. `X-Khandaq-Event` is the payload's
+      kind (`campaign.worsened` unchanged), the HMAC, retries, channels and audit actions are
+      spec 017/022 unchanged; the email carries the counts, rates, indices and corpus digest with
+      no prompt text; `GET …/alerts` answers the nullable campaign fields and
+      `guardrail_run_id`. Decisions: only `drift.worsened` alerts (a baseline, another corpus,
+      an unchanged or improved replay queues nothing); the same transaction as the record, so a
+      run that fails afterwards (a refused report, a sealing error) leaves no alert; the drift is
+      `drift_between` over the same ordering the read route uses, so alert and view agree; the
+      worker delivers both kinds with no change. Not done: a stored (reusable) corpus, a corpus
+      entry in the console, an alert on report verify or ledger breaks. 6 Postgres tests and
+      migration/schema tests; the full api suite passed locally except the two `test_db_roles`
+      tests that need password auth (the local Postgres runs with trust). Next: the remaining
+      "not done" follow-ups of spec 045/047.
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 

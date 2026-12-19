@@ -19,8 +19,9 @@ router = APIRouter(prefix="/api/engagements", tags=["alerts"])
 class AlertOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    campaign_id: str
-    diff_id: str
+    campaign_id: str | None
+    diff_id: str | None
+    guardrail_run_id: str | None
     channel: str
     payload: dict[str, Any]
     state: str

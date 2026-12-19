@@ -49,7 +49,8 @@ corpus against the guardrail check endpoint of an `agent` target, records what e
 (`guardrail_runs`, spec 045) and the API shows the block rate, the false-positive rate and the
 drift against the previous run of the same corpus. The console shows that view per `agent`
 target since spec 046 and the exported report carries the harness for every `agent` target
-(spec 047).
+(spec 047). A replay that got worse than the previous one of the same corpus queues the same
+alerts as a worsened campaign diff, on the webhook and by email (spec 048).
 
 ## R1 — the spine
 
