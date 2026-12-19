@@ -865,9 +865,10 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       the import is inserted in chunks of at most 1,000 spans per statement (a statement binds
       16 parameters per span and allows 65,535, so more than 4,095 kept spans failed with a
       500), `GET …/traces` groups in SQL instead of loading every span, a digit string of more
-      than 20 digits, an attribute without a value object (the key is not echoed: it may hold
-      a lone surrogate) and a body nested deep enough to raise `RecursionError` are 422, a
-      malformed `observations` beside a `traces` list is refused, and the timeline's tie-break
+      than 20 digits and an attribute without a value object (the key is not echoed: it may
+      hold a lone surrogate) are 422, a body nested deep enough to run the decoder out of
+      stack is never a 500 (422 where the decoder raises `RecursionError`), a malformed
+      `observations` beside a `traces` list is refused, and the timeline's tie-break
       columns sort with `COLLATE "C"` as the Python merge does. Tests: `api/tests/test_traces.py`
       (31 cases incl. 16 malformed-span variants and an import of 4,100 spans), migration `0017`
       in `test_migrations.py`, revision and table list in `test_schema.py`. Open follow-up

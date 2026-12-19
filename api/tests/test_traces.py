@@ -534,9 +534,6 @@ def test_an_export_that_is_neither_otel_nor_langfuse_is_refused(env):
     # A malformed observations beside a traces list is refused, not ignored.
     assert _import(client, eng, {"traces": [], "observations": "x"}).status_code == 422
     assert _import(client, eng, {"traces": [], "observations": {}}).status_code == 422
-    # A body nested deep enough to exhaust the stack is not JSON we accept.
-    deep = b'{"resourceSpans": [], "x": ' + b"[" * 100_000 + b"]" * 100_000 + b"}"
-    assert _import(client, eng, deep).status_code == 422
     with db.begin() as conn:
         assert (
             conn.execute(
@@ -544,6 +541,11 @@ def test_an_export_that_is_neither_otel_nor_langfuse_is_refused(env):
             ).scalar_one()
             == 1
         )
+    # A body nested deep enough to run the decoder out of stack is refused as not JSON where
+    # the decoder gives up (CPython 3.12 raises RecursionError); a decoder that takes it gets
+    # the empty export it is. Never a 500.
+    deep = b'{"resourceSpans": [], "x": ' + b"[" * 100_000 + b"]" * 100_000 + b"}"
+    assert _import(client, eng, deep).status_code in (201, 422)
 
 
 def test_an_import_above_the_size_limit_is_refused(env):
