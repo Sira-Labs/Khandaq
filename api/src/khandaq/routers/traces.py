@@ -12,9 +12,11 @@ import datetime as dt
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
+from sqlalchemy.orm import Session
 
 from .. import traces
 from ..deps import EngagementAccess, require_engagement_role
+from ..models import User
 from ..schemas import (
     SpanOut,
     TimelineEntryOut,
@@ -42,6 +44,30 @@ async def _body(request: Request, limit: int) -> bytes:
     return b"".join(chunks)
 
 
+def _store_and_commit(
+    session: Session, engagement_id: str, user: User, export: traces.Export
+) -> dict[str, object]:
+    """The synchronous part of an import — store, audit, commit and the response's fields — run
+    in the thread pool so a wait on PostgreSQL never stalls the event loop."""
+    row = traces.store(session, engagement_id, user, export)
+    session.commit()
+    # After the commit the row is expired; reading its fields here (still in the worker thread)
+    # reloads them without a query on the event loop.
+    return {
+        "import_id": row.id,
+        "source": row.source,
+        "payload_sha256": row.payload_sha256,
+        "payload_bytes": row.payload_bytes,
+        "spans_total": row.spans_total,
+        "spans_kept": row.spans_kept,
+        "spans_stored": row.spans_stored,
+        "spans_duplicate": row.spans_duplicate,
+        "spans_skipped": row.spans_skipped,
+        "traces": row.traces,
+        "imported_at": row.created_at.astimezone(dt.UTC),
+    }
+
+
 @router.post("/{engagement_id}/traces/import", response_model=TraceImportOut, status_code=201)
 async def import_traces(
     request: Request,
@@ -53,21 +79,10 @@ async def import_traces(
         export = await run_in_threadpool(traces.parse_export, raw)
     except traces.TraceImportError as e:
         raise HTTPException(422, str(e)) from e
-    row = traces.store(access.session, access.engagement.id, access.user, export)
-    access.session.commit()
-    return TraceImportOut(
-        import_id=row.id,
-        source=row.source,
-        payload_sha256=row.payload_sha256,
-        payload_bytes=row.payload_bytes,
-        spans_total=row.spans_total,
-        spans_kept=row.spans_kept,
-        spans_stored=row.spans_stored,
-        spans_duplicate=row.spans_duplicate,
-        spans_skipped=row.spans_skipped,
-        traces=row.traces,
-        imported_at=row.created_at.astimezone(dt.UTC),
+    out = await run_in_threadpool(
+        _store_and_commit, access.session, access.engagement.id, access.user, export
     )
+    return TraceImportOut.model_validate(out)
 
 
 @router.get("/{engagement_id}/traces", response_model=list[TraceSummaryOut])
@@ -79,12 +94,16 @@ def list_traces(
     return [TraceSummaryOut.model_validate(summary) for summary in summaries]
 
 
-@router.get("/{engagement_id}/traces/{trace_id}", response_model=TraceOut)
+@router.get("/{engagement_id}/traces/{trace_id:path}", response_model=TraceOut)
 def get_trace(
     trace_id: str,
     access: EngagementAccess = Depends(require_engagement_role()),
 ) -> TraceOut:
-    """One trace's stored spans in time order; 404 when this engagement has none of it."""
+    """One trace's stored spans in time order; 404 when this engagement has none of it.
+
+    ``trace_id`` is a path parameter, so a Langfuse trace id that holds a slash (``gateway/chat``)
+    is read through its URL-encoded form instead of being cut at the slash.
+    """
     spans = traces.trace_spans(access.session, access.engagement.id, trace_id)
     if spans is None:
         raise HTTPException(404, "trace not found in this engagement")
@@ -96,7 +115,10 @@ def _utc(value: dt.datetime | None, name: str) -> dt.datetime | None:
         return None
     if value.tzinfo is None:
         raise HTTPException(422, f"'{name}' needs a time zone (RFC 3339)")
-    return value.astimezone(dt.UTC)
+    try:
+        return value.astimezone(dt.UTC)
+    except (OverflowError, OSError, ValueError) as exc:
+        raise HTTPException(422, f"'{name}' is out of range") from exc
 
 
 @router.get("/{engagement_id}/incident-timeline", response_model=TimelineOut)

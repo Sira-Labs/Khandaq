@@ -15,13 +15,14 @@ import datetime as dt
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NoReturn
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from . import audit
-from .models import Finding, IncidentSpan, Run, TraceImport, User
+from .models import Finding, IncidentSpan, Run, TraceImport, User, new_id
 
 SOURCES = ("otel-genai", "langfuse")
 MAX_IMPORT_BYTES = 2_000_000
@@ -36,6 +37,8 @@ MAX_SYSTEM_CHARS = 100
 MAX_OPERATION_CHARS = 100
 MAX_MODEL_CHARS = 200
 MAX_ID_CHARS = 128
+# The range of the Integer columns the token counts are stored in.
+MAX_TOKEN_COUNT = 2_147_483_647
 HEX = frozenset("0123456789abcdef")
 
 
@@ -145,6 +148,15 @@ def _text(value: Any, where: str, what: str, limit: int) -> str:
         raise TraceImportError(f"{where}: {what} must be a non-empty string")
     if len(value) > limit:
         raise TraceImportError(f"{where}: {what} is longer than {limit} chars")
+    if "\x00" in value:
+        raise TraceImportError(f"{where}: {what} holds a NUL, which is not text")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        # JSON allows "\ud800"; it has no UTF-8 bytes and no text column can hold it.
+        raise TraceImportError(
+            f"{where}: {what} holds a lone surrogate, which is not text"
+        ) from None
     return value
 
 
@@ -152,6 +164,18 @@ def _optional_text(value: Any, where: str, what: str, limit: int) -> str | None:
     if value is None:
         return None
     return _text(value, where, what, limit)
+
+
+def _decimal(value: Any) -> int | None:
+    """The integer of an int or an ASCII decimal string; ``None`` for anything else (``1.0``,
+    ``True``, a superscript digit, a float)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        return int(value)
+    return None
 
 
 def _hex_id(value: Any, where: str, what: str, length: int) -> str:
@@ -166,11 +190,9 @@ def _hex_id(value: Any, where: str, what: str, length: int) -> str:
 
 
 def _nanos_time(value: Any, where: str, what: str) -> tuple[int, dt.datetime]:
-    if isinstance(value, bool) or not (
-        isinstance(value, int) or (isinstance(value, str) and value.isdigit())
-    ):
+    nanos = _decimal(value)
+    if nanos is None:
         raise TraceImportError(f"{where}: {what} must be a unix-nanos integer")
-    nanos = int(value)
     if nanos <= 0:
         raise TraceImportError(f"{where}: {what} must be positive")
     seconds, fraction = divmod(nanos, 1_000_000_000)
@@ -190,14 +212,19 @@ def _iso_time(value: Any, where: str, what: str) -> dt.datetime:
         raise TraceImportError(f"{where}: {what} is not an ISO 8601 time") from exc
     if at.tzinfo is None:
         raise TraceImportError(f"{where}: {what} carries no time zone")
-    return at.astimezone(dt.UTC)
+    try:
+        return at.astimezone(dt.UTC)
+    except (OverflowError, OSError, ValueError) as exc:
+        raise TraceImportError(f"{where}: {what} is out of range") from exc
 
 
-def _non_negative(value: Any) -> int | None:
+def _list_field(container: dict, key: str, where: str) -> list:
+    """A list field of the export: missing or null is empty, anything else must be a list."""
+    value = container.get(key)
     if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        return None
+        return []
+    if not isinstance(value, list):
+        raise TraceImportError(f"{where}.{key} must be a list")
     return value
 
 
@@ -228,13 +255,7 @@ def _otel_string(
     for key in keys:
         if key not in attrs:
             continue
-        value = attrs[key]
-        text = value.get("stringValue")
-        if not isinstance(text, str) or not text.strip():
-            raise TraceImportError(f"{where}: attribute {key} must be a non-empty string")
-        if len(text) > limit:
-            raise TraceImportError(f"{where}: attribute {key} is longer than {limit} chars")
-        return text
+        return _text(attrs[key].get("stringValue"), where, f"attribute {key}", limit)
     return None
 
 
@@ -242,14 +263,12 @@ def _otel_int(attrs: dict[str, dict], keys: tuple[str, ...], where: str) -> int 
     for key in keys:
         if key not in attrs:
             continue
-        raw = attrs[key].get("intValue")
-        if isinstance(raw, bool):
-            raw = None
-        elif isinstance(raw, str) and raw.isdigit():
-            raw = int(raw)
-        if not isinstance(raw, int) or raw < 0:
+        parsed = _decimal(attrs[key].get("intValue"))
+        if parsed is None or parsed < 0:
             raise TraceImportError(f"{where}: attribute {key} must be a non-negative integer")
-        return raw
+        if parsed > MAX_TOKEN_COUNT:
+            raise TraceImportError(f"{where}: attribute {key} is above {MAX_TOKEN_COUNT}")
+        return parsed
     return None
 
 
@@ -260,8 +279,8 @@ def _otel_status(span: dict, where: str) -> str:
     if not isinstance(status, dict):
         raise TraceImportError(f"{where}: status must be an object")
     code = status.get("code", 0)
-    if isinstance(code, bool) or code not in (0, 1, 2):
-        raise TraceImportError(f"{where}: status.code must be 0, 1 or 2")
+    if isinstance(code, bool) or not isinstance(code, int) or code not in (0, 1, 2):
+        raise TraceImportError(f"{where}: status.code must be the integer 0, 1 or 2")
     return {0: "unset", 1: "ok", 2: "error"}[code]
 
 
@@ -301,19 +320,14 @@ def _parse_otel(payload: dict) -> tuple[list[Span], int, int]:
     for r_index, resource in enumerate(resource_spans):
         if not isinstance(resource, dict):
             raise TraceImportError(f"resourceSpans[{r_index}] is not an object")
-        scope_spans = resource.get("scopeSpans") or []
-        if not isinstance(scope_spans, list):
-            raise TraceImportError(f"resourceSpans[{r_index}].scopeSpans must be a list")
+        scope_spans = _list_field(resource, "scopeSpans", f"resourceSpans[{r_index}]")
         for s_index, scope in enumerate(scope_spans):
             if not isinstance(scope, dict):
                 raise TraceImportError(
                     f"resourceSpans[{r_index}].scopeSpans[{s_index}] is not an object"
                 )
-            raw_spans = scope.get("spans") or []
-            if not isinstance(raw_spans, list):
-                raise TraceImportError(
-                    f"resourceSpans[{r_index}].scopeSpans[{s_index}].spans must be a list"
-                )
+            scope_where = f"resourceSpans[{r_index}].scopeSpans[{s_index}]"
+            raw_spans = _list_field(scope, "spans", scope_where)
             for p_index, span in enumerate(raw_spans):
                 where = f"resourceSpans[{r_index}].scopeSpans[{s_index}].spans[{p_index}]"
                 if not isinstance(span, dict):
@@ -341,15 +355,16 @@ def _langfuse_usage(usage: Any, where: str) -> tuple[int | None, int | None]:
         if value is None:
             pair.append(None)
             continue
-        parsed = _non_negative(value)
-        if parsed is None:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise TraceImportError(f"{where}: usage.{key} must be a non-negative integer")
-        pair.append(parsed)
+        if value > MAX_TOKEN_COUNT:
+            raise TraceImportError(f"{where}: usage.{key} is above {MAX_TOKEN_COUNT}")
+        pair.append(value)
     return pair[0], pair[1]
 
 
 def _langfuse_traces(payload: dict) -> list[dict]:
-    if "observations" in payload:
+    if isinstance(payload.get("observations"), list):
         return [payload]
     traces = payload.get("traces")
     if not isinstance(traces, list):
@@ -366,9 +381,7 @@ def _parse_langfuse(payload: dict) -> tuple[list[Span], int, int]:
     for t_index, trace in enumerate(_langfuse_traces(payload)):
         where = f"traces[{t_index}]"
         trace_id = _text(trace.get("id"), where, "id", MAX_ID_CHARS)
-        observations = trace.get("observations") or []
-        if not isinstance(observations, list):
-            raise TraceImportError(f"{where}.observations must be a list")
+        observations = _list_field(trace, "observations", where)
         for o_index, obs in enumerate(observations):
             here = f"{where}.observations[{o_index}]"
             if not isinstance(obs, dict):
@@ -419,6 +432,10 @@ def _parse_langfuse(payload: dict) -> tuple[list[Span], int, int]:
 # --- parsing, storing, reading -------------------------------------------------------------------
 
 
+def _non_json_constant(name: str) -> NoReturn:
+    raise ValueError(f"{name} is not a JSON number")
+
+
 def parse_export(raw: bytes) -> Export:
     """Validate an export body whole and return its spans and counts (pure).
 
@@ -428,8 +445,10 @@ def parse_export(raw: bytes) -> Export:
     if len(raw) > MAX_IMPORT_BYTES:
         raise TraceImportError(f"the import is above {MAX_IMPORT_BYTES:,} bytes")
     try:
-        payload = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        # parse_constant refuses NaN/Infinity (not JSON); ValueError also catches the decoder's
+        # integer-digit limit on a very long number.
+        payload = json.loads(raw.decode("utf-8"), parse_constant=_non_json_constant)
+    except (UnicodeDecodeError, ValueError) as exc:
         raise TraceImportError(f"the import body is not JSON: {exc}") from exc
     if not isinstance(payload, dict):
         raise TraceImportError("not an OTLP JSON or Langfuse trace export")
@@ -456,27 +475,11 @@ def store(session: Session, engagement_id: str, user: User, export: Export) -> T
     """Store a validated export in the engagement (the caller commits) and audit it once.
 
     A span already stored for this engagement (same trace id and span id) is left unchanged and
-    counted in ``spans_duplicate``; the import row records what happened.
+    counted in ``spans_duplicate``; the import row records what happened. The insert is
+    conflict-aware (``ON CONFLICT DO NOTHING`` on the unique key), so two overlapping imports of
+    the same span store it once and the second import counts it as a duplicate rather than failing.
     """
     trace_ids = {span.trace_id for span in export.spans}
-    existing: set[tuple[str, str]] = set()
-    if trace_ids:
-        rows = session.execute(
-            select(IncidentSpan.trace_id, IncidentSpan.span_id).where(
-                IncidentSpan.engagement_id == engagement_id,
-                IncidentSpan.trace_id.in_(trace_ids),
-            )
-        ).all()
-        existing = {(row[0], row[1]) for row in rows}
-    fresh: list[Span] = []
-    for span in export.spans:
-        key = (span.trace_id, span.span_id)
-        if key in existing:
-            continue
-        existing.add(key)  # also dedupes a span repeated within one export
-        fresh.append(span)
-    stored = len(fresh)
-    duplicates = export.spans_kept - stored
     row = TraceImport(
         engagement_id=engagement_id,
         source=export.source,
@@ -484,34 +487,50 @@ def store(session: Session, engagement_id: str, user: User, export: Export) -> T
         payload_bytes=export.payload_bytes,
         spans_total=export.spans_total,
         spans_kept=export.spans_kept,
-        spans_stored=stored,
-        spans_duplicate=duplicates,
+        # Provisional: every kept span counts as a duplicate until the insert says otherwise
+        # (the row's checks hold at every flush: stored + duplicate = kept).
+        spans_stored=0,
+        spans_duplicate=export.spans_kept,
         spans_skipped=export.spans_skipped,
         traces=len(trace_ids),
         imported_by=user.id,
     )
     session.add(row)
-    session.flush()
-    for span in fresh:
-        session.add(
-            IncidentSpan(
-                engagement_id=engagement_id,
-                import_id=row.id,
-                trace_id=span.trace_id,
-                span_id=span.span_id,
-                parent_span_id=span.parent_span_id,
-                name=span.name,
-                operation=span.operation,
-                system=span.system,
-                model=span.model,
-                status=span.status,
-                started_at=span.started_at,
-                ended_at=span.ended_at,
-                input_tokens=span.input_tokens,
-                output_tokens=span.output_tokens,
-                content_sha256=span.content_sha256,
+    session.flush()  # the import's id, for the spans' foreign key
+    stored = 0
+    if export.spans:
+        result = session.execute(
+            pg_insert(IncidentSpan)
+            .values(
+                [
+                    {
+                        "id": new_id("isp"),
+                        "engagement_id": engagement_id,
+                        "import_id": row.id,
+                        "trace_id": span.trace_id,
+                        "span_id": span.span_id,
+                        "parent_span_id": span.parent_span_id,
+                        "name": span.name,
+                        "operation": span.operation,
+                        "system": span.system,
+                        "model": span.model,
+                        "status": span.status,
+                        "started_at": span.started_at,
+                        "ended_at": span.ended_at,
+                        "input_tokens": span.input_tokens,
+                        "output_tokens": span.output_tokens,
+                        "content_sha256": span.content_sha256,
+                    }
+                    for span in export.spans
+                ]
             )
+            .on_conflict_do_nothing(constraint="uq_incident_spans_trace_span")
+            .returning(IncidentSpan.id)
         )
+        stored = len(result.scalars().all())
+    row.spans_stored = stored
+    row.spans_duplicate = export.spans_kept - stored
+    session.flush()
     audit.record(
         session,
         action="traces.imported",
@@ -532,11 +551,21 @@ def store(session: Session, engagement_id: str, user: User, export: Export) -> T
     return row
 
 
+def _to_utc(value: dt.datetime) -> dt.datetime:
+    """A database timestamp as UTC. psycopg returns ``timestamptz`` in the connection's time
+    zone; subtracting two same-zone values across a DST fold would be wall-clock arithmetic and
+    could turn a 20-minute span into a negative one."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=dt.UTC)
+    return value.astimezone(dt.UTC)
+
+
 def _duration_ms(started_at: dt.datetime, ended_at: dt.datetime) -> float:
     return round((ended_at - started_at).total_seconds() * 1000, 3)
 
 
 def _entry(row: IncidentSpan) -> SpanEntry:
+    started_at, ended_at = _to_utc(row.started_at), _to_utc(row.ended_at)
     return SpanEntry(
         span_id=row.span_id,
         parent_span_id=row.parent_span_id,
@@ -546,9 +575,9 @@ def _entry(row: IncidentSpan) -> SpanEntry:
         system=row.system,
         model=row.model,
         status=row.status,
-        started_at=row.started_at,
-        ended_at=row.ended_at,
-        duration_ms=_duration_ms(row.started_at, row.ended_at),
+        started_at=started_at,
+        ended_at=ended_at,
+        duration_ms=_duration_ms(started_at, ended_at),
         input_tokens=row.input_tokens,
         output_tokens=row.output_tokens,
         content_sha256=row.content_sha256,
@@ -572,8 +601,8 @@ def trace_summaries(session: Session, engagement_id: str) -> list[TraceSummary]:
             TraceSummary(
                 trace_id=trace_id,
                 spans=len(spans),
-                first_started_at=min(s.started_at for s in spans),
-                last_ended_at=max(s.ended_at for s in spans),
+                first_started_at=min(_to_utc(s.started_at) for s in spans),
+                last_ended_at=max(_to_utc(s.ended_at) for s in spans),
                 models=sorted({s.model for s in spans if s.model}),
                 error_spans=sum(1 for s in spans if s.status == "error"),
                 input_tokens=sum(inputs) if inputs else None,
@@ -608,12 +637,14 @@ def timeline(
     """The engagement's canonical findings and imported spans in time order (spec 049).
 
     A finding sits at its run's end (``ended_at``, else ``started_at``, else its own
-    ``created_at``). A finding comes before a span at the same instant. Returns the entries up
-    to ``limit`` and whether more matched.
+    ``created_at``). A finding comes before a span at the same instant; spans of the same instant
+    sort by span id, then trace id. Each source is read in its own order up to ``limit + 1``
+    rows, which is enough to return the first ``limit`` of the merge and tell whether more exist.
     """
-    entries: list[TimelineEntry] = []
+    candidates: list[TimelineEntry] = []
     if trace_id is None:
-        finding_rows = session.execute(
+        at_expr = func.coalesce(Run.ended_at, Run.started_at, Finding.created_at)
+        finding_stmt = (
             select(
                 Finding.id,
                 Finding.run_id,
@@ -621,23 +652,21 @@ def timeline(
                 Finding.title,
                 Finding.severity,
                 Finding.status,
-                Finding.created_at,
-                Run.ended_at,
-                Run.started_at,
+                at_expr.label("at"),
             )
             .join(Run, Run.id == Finding.run_id)
             .where(Finding.engagement_id == engagement_id, Finding.canonical.is_(True))
-        ).all()
-        for row in finding_rows:
-            at = row.ended_at or row.started_at or row.created_at
-            if since is not None and at < since:
-                continue
-            if until is not None and at > until:
-                continue
-            entries.append(
+        )
+        if since is not None:
+            finding_stmt = finding_stmt.where(at_expr >= since)
+        if until is not None:
+            finding_stmt = finding_stmt.where(at_expr <= until)
+        finding_stmt = finding_stmt.order_by(at_expr, Finding.id).limit(limit + 1)
+        for row in session.execute(finding_stmt).all():
+            candidates.append(
                 TimelineEntry(
                     kind="finding",
-                    at=at,
+                    at=_to_utc(row.at),
                     finding_id=row.id,
                     run_id=row.run_id,
                     rule_id=row.rule_id,
@@ -653,28 +682,33 @@ def timeline(
         span_stmt = span_stmt.where(IncidentSpan.started_at <= until)
     if trace_id is not None:
         span_stmt = span_stmt.where(IncidentSpan.trace_id == trace_id)
+    span_stmt = span_stmt.order_by(
+        IncidentSpan.started_at, IncidentSpan.span_id, IncidentSpan.trace_id
+    ).limit(limit + 1)
     for span_row in session.scalars(span_stmt).all():
-        entries.append(
+        started_at, ended_at = _to_utc(span_row.started_at), _to_utc(span_row.ended_at)
+        candidates.append(
             TimelineEntry(
                 kind="span",
-                at=span_row.started_at,
+                at=started_at,
                 trace_id=span_row.trace_id,
                 span_id=span_row.span_id,
                 name=span_row.name,
                 operation=span_row.operation,
                 model=span_row.model,
                 span_status=span_row.status,
-                duration_ms=_duration_ms(span_row.started_at, span_row.ended_at),
+                duration_ms=_duration_ms(started_at, ended_at),
                 input_tokens=span_row.input_tokens,
                 output_tokens=span_row.output_tokens,
             )
         )
-    entries.sort(
+    candidates.sort(
         key=lambda e: (
             e.at,
             0 if e.kind == "finding" else 1,
             (e.finding_id or "") if e.kind == "finding" else (e.span_id or ""),
+            "" if e.kind == "finding" else (e.trace_id or ""),
         )
     )
-    truncated = len(entries) > limit
-    return entries[:limit], truncated
+    truncated = len(candidates) > limit
+    return candidates[:limit], truncated

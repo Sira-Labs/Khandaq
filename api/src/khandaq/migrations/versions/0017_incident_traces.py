@@ -114,6 +114,15 @@ def downgrade() -> None:
             raise RuntimeError(
                 "incident_spans holds imported spans; refusing to downgrade past 0017"
             )
+    if "trace_imports" in tables:
+        # An accepted import with no kept span still has an import row (its counts and payload
+        # digest): history too, so the downgrade refuses while any import record exists.
+        if bind.execute(sa.text("SELECT count(*) FROM trace_imports")).scalar():
+            raise RuntimeError(
+                "trace_imports holds import records; refusing to downgrade past 0017"
+            )
+    # incident_spans references trace_imports, so it goes first.
+    if "incident_spans" in tables:
         op.drop_table("incident_spans")
     if "trace_imports" in tables:
         op.drop_table("trace_imports")

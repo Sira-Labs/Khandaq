@@ -408,9 +408,16 @@ MALFORMED = {
     "negative tokens": lambda span: span["attributes"].append(
         {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "-1"}}
     ),
+    "tokens above 32 bits": lambda span: span["attributes"].append(
+        {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "2147483648"}}
+    ),
     "bad status code": lambda span: span.update(status={"code": 7}),
+    "float status code": lambda span: span.update(status={"code": 1.0}),
     "over-long name": lambda span: span.update(name="x" * 301),
     "blank name": lambda span: span.update(name="   "),
+    "NUL in name": lambda span: span.update(name="chat \x00 gpt"),
+    "lone surrogate in name": lambda span: span.update(name="chat \ud800"),
+    "superscript nanos": lambda span: span.update(startTimeUnixNano="\u00b2"),
 }
 
 
@@ -471,12 +478,27 @@ def test_an_export_that_is_neither_otel_nor_langfuse_is_refused(env):
     assert _import(client, eng, {"hello": "world"}).status_code == 422
     assert _import(client, eng, ["not", "an", "object"]).status_code == 422
     assert _import(client, eng, b"{not json").status_code == 422
+    # NaN and Infinity are not JSON; the decoder must not accept them.
+    assert (
+        _import(client, eng, b'{"traces": [{"id": "t", "observations": []}], "x": NaN}').status_code
+        == 422
+    )
+    # A malformed collection is not an empty one.
+    bad_collection = otel_export()
+    bad_collection["resourceSpans"][0]["scopeSpans"] = {}
+    assert _import(client, eng, bad_collection).status_code == 422
+    bad_spans = otel_export()
+    bad_spans["resourceSpans"][0]["scopeSpans"][0]["spans"] = False
+    assert _import(client, eng, bad_spans).status_code == 422
+    # observations: null beside a traces list is a traces list, not a single empty trace.
+    listed = {"traces": [], "observations": None}
+    assert _import(client, eng, listed).status_code == 201
     with db.begin() as conn:
         assert (
             conn.execute(
                 text("SELECT count(*) FROM trace_imports WHERE engagement_id = :e"), {"e": eng}
             ).scalar_one()
-            == 0
+            == 1
         )
 
 
@@ -655,6 +677,11 @@ def test_the_timeline_filters_by_time_and_trace_and_truncates(env):
     assert (
         client.get(base, params={"from": "2026-12-19T10:00:00"}, headers=OWNER).status_code == 422
     )
+    # An offset at the edge of the date range must be a 422, not an OverflowError (500).
+    assert (
+        client.get(base, params={"from": "0001-01-01T00:00:00+01:00"}, headers=OWNER).status_code
+        == 422
+    )
     assert client.get(base, params={"limit": 0}, headers=OWNER).status_code == 422
     assert client.get(base, params={"limit": 501}, headers=OWNER).status_code == 422
 
@@ -701,3 +728,52 @@ def test_an_accepted_import_writes_one_audit_entry(env):
         "spans_skipped": 1,
         "traces": 1,
     }
+
+
+def test_a_langfuse_trace_id_with_a_slash_is_readable(env):
+    client, db = env
+    eng = _engagement(client, db, "slash-id")
+    trace = langfuse_trace()
+    trace["id"] = "gateway/chat"
+    for obs in trace["observations"]:
+        obs["traceId"] = "gateway/chat"
+    r = _import(client, eng, trace)
+    assert r.status_code == 201, r.text
+    listed = client.get(f"/api/engagements/{eng}/traces", headers=OWNER).json()
+    assert listed[0]["trace_id"] == "gateway/chat"
+    read = client.get(f"/api/engagements/{eng}/traces/gateway%2Fchat", headers=OWNER)
+    assert read.status_code == 200, read.text
+    assert read.json()["trace_id"] == "gateway/chat"
+    assert len(read.json()["spans"]) == 2
+
+
+def test_tied_spans_of_two_traces_sort_by_span_then_trace_id(env):
+    client, db = env
+    eng = _engagement(client, db, "ties")
+
+    def trace(trace_id: str) -> dict:
+        return {
+            "id": trace_id,
+            "observations": [
+                {
+                    "id": "shared",
+                    "traceId": trace_id,
+                    "type": "GENERATION",
+                    "name": "openai.chat",
+                    "startTime": "2026-12-19T12:00:00.000Z",
+                    "endTime": "2026-12-19T12:00:01.000Z",
+                }
+            ],
+        }
+
+    assert _import(client, eng, {"traces": [trace("b-trace"), trace("a-trace")]}).status_code == 201
+    base = f"/api/engagements/{eng}/incident-timeline"
+    one = client.get(base, params={"limit": 1}, headers=OWNER).json()
+    assert one["truncated"] is True
+    assert [(e["span_id"], e["trace_id"]) for e in one["entries"]] == [("shared", "a-trace")]
+    both = client.get(base, params={"limit": 2}, headers=OWNER).json()
+    assert both["truncated"] is False
+    assert [(e["span_id"], e["trace_id"]) for e in both["entries"]] == [
+        ("shared", "a-trace"),
+        ("shared", "b-trace"),
+    ]

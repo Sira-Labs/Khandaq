@@ -852,11 +852,19 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       nothing is sealed into the ledger and no report pin covers it; an accepted import writes
       one `traces.imported` audit entry with the counts and no text; a Langfuse observation that
       names another `traceId` than its trace is refused; a time without a zone is refused.
-      API only (no console, no console page); no schema change to existing tables. Tests:
-      `api/tests/test_traces.py` (23 cases incl. the 8 malformed-span variants), migration
-      `0017` in `test_migrations.py`, revision and table list in `test_schema.py`. Next: the
-      console view (spec 050), then the remaining "not done" follow-ups of spec 045/047 and
-      sprint 11.
+      API only (no console, no console page); no schema change to existing tables. The insert is
+      `ON CONFLICT DO NOTHING` on the unique key, so two overlapping imports store a span once and
+      the second counts it a duplicate; the timeline reads each source in its own order up to
+      `limit + 1` rows and merges them. CodeRabbit review of #119 (1 Major, 16 Minor) addressed:
+      the store/commit runs in the thread pool (not on the event loop), a Langfuse trace id
+      holding a slash is read through the URL-encoded path parameter, texts refuse NUL and lone
+      surrogates, token counts are held to the 32-bit range, `status.code` must be an integer,
+      NaN/Infinity and the decoder's integer limit are 422, collections that are not lists are
+      refused, DB timestamps are normalised to UTC before arithmetic, and a downgrade refuses
+      while an import record alone exists. Tests: `api/tests/test_traces.py` (30 cases incl. 13
+      malformed-span variants), migration `0017` in `test_migrations.py`, revision and table list
+      in `test_schema.py`. Next: the console view (spec 050), then the remaining "not done"
+      follow-ups of spec 045/047 and sprint 11.
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 

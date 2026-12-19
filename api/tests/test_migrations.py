@@ -845,4 +845,10 @@ def test_0017_creates_the_trace_tables_an_upgraded_install_lacks():
                 "'mig_i', 't', 's', 'chat', 'ok', now(), now(), 'sha256:0')"
             )
         )
+
+    # An import record alone (an accepted export with no kept span) is history too.
+    with eng.begin() as conn:
+        conn.execute(text("DELETE FROM incident_spans"))
+    with pytest.raises(RuntimeError, match="import records"):
+        migrate.downgrade(url=TEST_URL, revision="0016_guardrail_alert")
     eng.dispose()

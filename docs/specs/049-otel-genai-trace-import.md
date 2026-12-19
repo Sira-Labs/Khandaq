@@ -65,21 +65,24 @@ into Khandaq.
   `{trace_id, spans, first_started_at, last_ended_at, models (sorted distinct non-null),
   error_spans, input_tokens, output_tokens}` (the two token sums are `null` when no span of the
   trace has a token count).
-- **`GET /api/engagements/{engagement_id}/traces/{trace_id}`** — any member. `TraceOut`
-  `{trace_id, spans: [SpanOut]}` ordered by `started_at`, `span_id`; **404** when the engagement
-  has no span of that trace. `SpanOut`: `{span_id, parent_span_id, trace_id, name, operation,
-  system, model, status, started_at, ended_at, duration_ms, input_tokens, output_tokens,
-  content_sha256, import_id}` with `duration_ms = (ended_at - started_at)` in milliseconds,
-  rounded to three decimals.
+- **`GET /api/engagements/{engagement_id}/traces/{trace_id}`** — any member. `trace_id` is a path
+  parameter, so a Langfuse id holding a slash (`gateway/chat`) is read through its URL-encoded
+  form rather than cut at the slash. `TraceOut` `{trace_id, spans: [SpanOut]}` ordered by
+  `started_at`, `span_id`; **404** when the engagement has no span of that trace. `SpanOut`:
+  `{span_id, parent_span_id, trace_id, name, operation, system, model, status, started_at,
+  ended_at, duration_ms, input_tokens, output_tokens, content_sha256, import_id}` with
+  `duration_ms = (ended_at - started_at)` in milliseconds, rounded to three decimals.
 - **`GET /api/engagements/{engagement_id}/incident-timeline`** — any member. Query parameters:
-  `from`, `to` (RFC 3339, inclusive, optional; `from` after `to` is 422), `trace_id` (optional),
+  `from`, `to` (RFC 3339, inclusive, optional; `from` after `to`, a zoneless bound or one whose
+  zone conversion leaves the date range is 422), `trace_id` (optional),
   `limit` (1..500, default 200). `TimelineOut`:
   ```json
   {"engagement_id": "eng_…", "from": "…", "to": "…", "truncated": false,
    "entries": [ … ]}
   ```
   Entries are ordered by `at` ascending, a `finding` before a `span` at the same instant, then by
-  the finding's or the span's id.
+  the finding's id (a span: span id, then trace id). Each source is read in that order up to
+  `limit + 1` rows, enough for the first `limit` of the merge and the `truncated` flag.
   - `kind: "span"`: `{at: started_at, trace_id, span_id, name, operation, model,
     span_status, duration_ms, input_tokens, output_tokens}`.
   - `kind: "finding"` (canonical findings only): `{at, finding_id, run_id, rule_id, title,
@@ -95,13 +98,18 @@ into Khandaq.
    `attributes` keys starts with `gen_ai.` and it has `traceId` (32 hex, lowercased), `spanId`
    (16 hex), `parentSpanId` (16 hex when present), a non-blank `name`, `startTimeUnixNano` and
    `endTimeUnixNano` (positive, `end >= start`). Any other span is counted in `spans_skipped`.
-   Langfuse: every trace (`observations` of one trace, or each object of `traces`) yields its
-   `GENERATION` observations as kept spans; every other observation type is skipped.
+   Langfuse: every trace (one trace object whose `observations` is a list, else each object of
+   the `traces` list; `observations: null` beside a `traces` list is a traces list) yields its
+   `GENERATION` observations as kept spans; every other observation type is skipped. A
+   collection field that is present must be a list (`scopeSpans`, `spans`, `observations`, a
+   malformed one is 422, not an empty list).
 2. **Fail closed.** A kept span that is malformed — a bad id, a missing or inverted timestamp, a
-   non-integer token count, an out-of-range `status.code`, an over-long string (name > 300,
-   system or operation > 100, model > 200, trace or span id > 128 chars), a Langfuse time
-   without a zone — refuses the whole import with **422** naming the span; nothing is stored,
-   nothing is audited.
+   non-integer (or boolean/float) token count or one above the 32-bit storage range, a
+   non-integer or out-of-range `status.code`, an over-long string (name > 300, system or
+   operation > 100, model > 200, trace or span id > 128 chars), a text holding a NUL or a lone
+   surrogate, a time without a zone or one whose UTC conversion leaves the date range —
+   refuses the whole import with **422** naming the span; nothing is stored, nothing is audited.
+   So does a body that is not JSON (NaN and Infinity included).
 3. **Only the documented scalars are extracted, never text.** From OTel attributes only
    `gen_ai.system` (else `gen_ai.provider.name`), `gen_ai.operation.name`,
    `gen_ai.request.model` (else `gen_ai.response.model`), `gen_ai.usage.input_tokens` (else
@@ -115,7 +123,8 @@ into Khandaq.
    `usage.input` / `usage.output`. A Langfuse observation that names a `traceId` other than its
    trace's `id` is refused (422).
 4. **One span once.** The unique `(engagement_id, trace_id, span_id)` makes a re-import
-   idempotent: a span already stored for the engagement is counted in `spans_duplicate` and its
+   idempotent: the insert is conflict-aware (`ON CONFLICT DO NOTHING`), so a span already stored
+   for the engagement — even by a concurrent import — is counted in `spans_duplicate` and its
    stored row is unchanged (first import wins). `spans_stored + spans_duplicate = spans_kept`.
 5. **Tenancy.** Every query is scoped to the engagement of the path; a trace of another
    engagement is 404 on the trace route and absent everywhere else. Reading is for any member;
@@ -151,8 +160,8 @@ into Khandaq.
 - [x] A `viewer` reads every route and cannot import (403); a stranger gets 403; an accepted
       import writes exactly one `traces.imported` audit entry with the counts and no text.
 - [x] The schema constraints reject a bad source, a count mismatch and a duplicate
-      `(engagement_id, trace_id, span_id)`; downgrading past 0017 refuses while imported spans
-      exist. The schema revision test moves to `0017_incident_traces`.
+      `(engagement_id, trace_id, span_id)`; downgrading past 0017 refuses while an import record
+      or an imported span exists. The schema revision test moves to `0017_incident_traces`.
 - [x] Unchanged: scope lock, audit log, ledger and pin; `make lint` and `make test`.
 
 ## Test cases
@@ -172,7 +181,11 @@ Unit / integration (`api/tests/test_traces.py`, Postgres; synthetic traces only)
 `test_the_incident_timeline_merges_findings_and_spans_by_time`,
 `test_the_timeline_filters_by_time_and_trace_and_truncates`,
 `test_a_viewer_reads_and_cannot_import`,
-`test_an_accepted_import_writes_one_audit_entry`.
+`test_an_accepted_import_writes_one_audit_entry`,
+`test_a_malformed_langfuse_observation_is_refused`,
+`test_a_langfuse_trace_id_with_a_slash_is_readable`,
+`test_tied_spans_of_two_traces_sort_by_span_then_trace_id`.
+
 Migration (`api/tests/test_migrations.py`):
 `test_0017_creates_the_trace_tables_an_upgraded_install_lacks`.
 Schema (`api/tests/test_schema.py`): the revision moves to `0017_incident_traces`.
