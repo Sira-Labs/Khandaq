@@ -412,6 +412,18 @@ def test_a_plain_location_loses_its_userinfo():
     )
 
 
+def test_a_plain_location_with_a_url_in_its_query_loses_its_userinfo():
+    # A `://` inside the query does not make the location a URL: `urlsplit` would read the
+    # userinfo as the scheme and keep the password. What makes a host is the `//` after the
+    # scheme (RFC 3986), so this stays a plain location and is cut at `userinfo@`.
+    location = "user:secret@host/path?next=https://example.test/model"
+    doc = _build(targets=[_target("tgt_q", "dataset", {"location": location})])
+    props = _props(doc["components"][0])
+    assert props["khandaq:location"] == "host/path"
+    assert "secret" not in json.dumps(doc)
+    assert bom_module._public_location("s3://acme-bucket/run.bin") == "s3://acme-bucket/run.bin"
+
+
 def test_a_vanished_engagement_is_a_404(monkeypatch):
     class _Engagement:
         id = "eng_0000000000000001"

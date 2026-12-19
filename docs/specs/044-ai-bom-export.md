@@ -99,7 +99,9 @@ can feed it into the admission gate in CI and to a customer's supply-chain inven
    without userinfo, query string or fragment (`https://user:pw@host/p?X-Amz-Signature=…`
    becomes `https://host/p`, `//user:pw@host/p` becomes `//host/p`), and a plain location (a
    path, no scheme or host) keeps its path without a `user[:password]@` prefix, query string
-   or fragment, so a secret or a presigned URL's signature never leaves in the document. A
+   or fragment, so a secret or a presigned URL's signature never leaves in the document.
+   Whether a location has a host is the `//` after its scheme (RFC 3986), not a `://`
+   anywhere in the string: a plain location whose query names a URL stays a plain location. A
    secret inside a path segment (`https://host/<token>/model.bin`) cannot be told from a name
    and is not detected: a target's location carries no credentials in its path. A location
    that does not parse as a URL (a non-numeric or out-of-range port, an unbalanced IPv6
@@ -146,7 +148,8 @@ Unit (`api/tests/test_bom.py`, no database): `test_the_document_is_cyclonedx_17`
 `test_a_malformed_location_is_left_out_instead_of_failing_the_export`,
 `test_a_plain_location_loses_its_query_and_fragment`,
 `test_a_scheme_relative_location_loses_its_userinfo`,
-`test_a_plain_location_loses_its_userinfo`.
+`test_a_plain_location_loses_its_userinfo`,
+`test_a_plain_location_with_a_url_in_its_query_loses_its_userinfo`.
 
 Integration (`api/tests/test_bom_api.py`, Postgres, findings stored through the run path with
 the ScannerRunner stand-in): `test_bom_of_an_engagement`, `test_bom_export_is_audited_once`,

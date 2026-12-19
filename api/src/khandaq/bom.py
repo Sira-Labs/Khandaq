@@ -9,6 +9,7 @@ is scanned, fetched or recomputed; the export reads and writes one audit entry.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -34,6 +35,8 @@ _ANALYSIS_STATE = {
     "false_positive": "false_positive",
 }
 _COMPONENT_TYPES = {"model_artifact": "machine-learning-model", "dataset": "data"}
+#: An RFC 3986 scheme: a letter, then letters, digits, `+`, `-` or `.`.
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*")
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,19 @@ def _tool_label(adapter: str, version: str | None) -> str:
     return f"{adapter}@{version}" if version else adapter
 
 
+def _has_host_form(location: str) -> bool:
+    """Whether a location is written as a URL with a host: ``//host/...`` or ``scheme://...``.
+
+    RFC 3986 makes the ``//`` right after the scheme the authority marker. A ``://`` anywhere
+    else in the string does not: a plain location can carry one in its query
+    (``user:secret@host/p?next=https://example.test``), and ``urlsplit`` would then read the
+    userinfo as the scheme and keep the password (review of #114)."""
+    if location.startswith("//"):
+        return True
+    scheme, sep, rest = location.partition(":")
+    return bool(sep) and rest.startswith("//") and _SCHEME.fullmatch(scheme) is not None
+
+
 def _public_location(location: str) -> str | None:
     """A location without userinfo, query or fragment: the document leaves the system, so a
     credential or a presigned URL's signature must not travel with it. A location with a host
@@ -76,7 +92,7 @@ def _public_location(location: str) -> str | None:
     unbalanced IPv6 bracket): the location is left out rather than repeated raw or failing the
     whole export. A secret inside a path segment cannot be told from a name and is not
     detected (spec 044: target locations carry no credentials in their path)."""
-    if "://" not in location and not location.startswith("//"):
+    if not _has_host_form(location):
         # A plain location: no scheme, no host. `urlsplit` would take "user:secret@host/path"
         # for the scheme "user"; its first segment can still carry userinfo, so drop it.
         rest, _hash, _fragment = location.partition("#")
