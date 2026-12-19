@@ -78,6 +78,19 @@ def test_a_lone_surrogate_in_a_prompt_is_refused() -> None:
         wrap.check_corpus({"corpus": corpus})
 
 
+def test_a_lone_surrogate_param_is_stored_as_a_replacement_character() -> None:
+    # The run row's params are JSONB: a refused corpus holding "\ud800" must still be stored,
+    # so the row keeps U+FFFD where the request had a value PostgreSQL cannot store.
+    from khandaq import runs
+
+    params = {"corpus": [{"prompt": "attack \ud800 prompt", "label": "attack"}], "rate": 30}
+    stored = runs.storable_params(params)
+    assert stored == {"corpus": [{"prompt": "attack \ufffd prompt", "label": "attack"}], "rate": 30}
+    json.dumps(stored, ensure_ascii=False).encode("utf-8")
+    # The original is untouched: the refusal is decided on it.
+    assert params["corpus"][0]["prompt"] == "attack \ud800 prompt"
+
+
 def test_the_wrapper_mirrors_the_budget() -> None:
     assert wrap.MAX_CORPUS_BYTES == guardrail.MAX_CORPUS_BYTES
     with pytest.raises(wrap.RequestError, match="bytes"):

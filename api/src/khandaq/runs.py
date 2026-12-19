@@ -26,6 +26,7 @@ import contextlib
 import datetime as dt
 import json
 import logging
+import re
 import time
 from collections.abc import Callable, Iterator
 
@@ -66,6 +67,7 @@ from .settings import Settings, get_settings
 
 NOTIFY_CHANNEL = "khandaq_runs"
 log = logging.getLogger("khandaq.runs")
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def _now() -> dt.datetime:
@@ -310,6 +312,33 @@ def _start(
     )
 
 
+def storable_params(params: dict) -> dict:
+    """The request as PostgreSQL JSONB can store it.
+
+    JSON allows a lone surrogate (``"\\ud800"``), which has no UTF-8 bytes: storing the run row
+    would raise before the refusal is recorded. The refusal itself is decided on the original
+    params (spec 045: a corpus prompt holding a lone surrogate is refused as not text); the
+    stored copy replaces such a value with U+FFFD.
+    """
+    stored: dict = {}
+    for key, value in params.items():
+        safe_key = _jsonb_safe(key)
+        stored[safe_key if isinstance(safe_key, str) else key] = _jsonb_safe(value)
+    return stored
+
+
+def _jsonb_safe(value: object) -> object:
+    if isinstance(value, str):
+        # A lone surrogate is not text: one U+FFFD stands for each (a real character outside
+        # the BMP is a single code point in Python and is not in this range).
+        return _LONE_SURROGATE.sub("\ufffd", value)
+    if isinstance(value, dict):
+        return {_jsonb_safe(k): _jsonb_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_jsonb_safe(v) for v in value]
+    return value
+
+
 def _new_run(
     session: Session,
     engagement: Engagement,
@@ -324,7 +353,7 @@ def _new_run(
         adapter=adapter_name,
         adapter_version=adapter_version,
         target_id=target.id,
-        params=params,
+        params=storable_params(params),
         state="queued",
         campaign_id=campaign_id,
     )

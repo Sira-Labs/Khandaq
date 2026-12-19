@@ -44,7 +44,9 @@ rising false-positive rate rather than a complaint from users.
     reaches ~800 KB and failed in the worker before a prompt was sent). A prompt must be UTF-8
     text: a lone surrogate from JSON (e.g. `"\ud800"`) is refused, since it has no UTF-8 bytes
     and its SHA-256 could not be taken (review of #116). Any violation is the
-    run's refusal reason (a `rejected` run, audited like any other).
+    run's refusal reason (a `rejected` run, audited like any other). The run row stores the
+    params as JSONB, which cannot hold a lone surrogate: the stored copy has U+FFFD for each,
+    so the rejection is recorded rather than the request failing on the write.
   - `rate_per_minute`: optional positive number; when present the adapter waits between prompts
     so that no more than that many requests go out in any minute (`paces_requests`).
 - **Check request:** `POST <target url>` with `Content-Type: application/json`, body
@@ -167,6 +169,7 @@ Unit (`adapters/guardrail-replay/tests/test_contract.py`, no network): `test_a_b
 `test_the_manifest_pins_this_wrapper`.
 Control plane (`api/tests/test_guardrail_corpus.py`, `api/tests/test_adapter_registry.py`):
 `test_a_corpus_over_the_size_budget_is_refused`, `test_a_lone_surrogate_in_a_prompt_is_refused`,
+`test_a_lone_surrogate_param_is_stored_as_a_replacement_character`,
 `test_the_largest_accepted_corpus_fits_the_docker_request_line`,
 `test_the_wrapper_mirrors_the_budget`, `test_a_report_of_another_corpus_digest_is_refused`,
 `test_guardrail_replay_is_a_registered_corpus_adapter`,
@@ -175,6 +178,7 @@ Integration (`api/tests/test_guardrail.py`, Postgres, a runner that returns what
 returns): `test_a_guardrail_replay_is_recorded_with_its_rates`,
 `test_an_allowed_attack_and_a_blocked_benign_prompt_become_findings`,
 `test_the_corpus_is_refused_before_a_run_is_queued` (parametrised over the invalid corpora),
+`test_a_lone_surrogate_prompt_is_refused_and_audited`,
 `test_a_malformed_report_fails_the_run_and_records_nothing` (parametrised),
 `test_the_second_run_of_a_corpus_drifts_from_the_first`,
 `test_another_corpus_is_its_own_baseline`, `test_the_view_writes_nothing_and_audits_nothing`,
