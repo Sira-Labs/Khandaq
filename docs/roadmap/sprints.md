@@ -52,7 +52,8 @@ target since spec 046 and the exported report carries the harness for every `age
 (spec 047). A replay that got worse than the previous one of the same corpus queues the same
 alerts as a worsened campaign diff, on the webhook and by email (spec 048). Sprint 10 has begun:
 an OpenTelemetry GenAI or Langfuse trace export is imported into an engagement and read as an
-incident timeline beside its findings (spec 049, API); the console view is next.
+incident timeline beside its findings (spec 049, API), and since spec 050 the console shows the
+traces, a trace's spans and the timeline on the engagement page.
 
 ## R1 — the spine
 
@@ -134,7 +135,7 @@ Exit (**R2 done**): continuous monitoring with regression alerts; coverage acros
 | Story | Spec | Pri |
 |---|---|---|
 | S10-1 Trace import (OTel GenAI and Langfuse) and the incident timeline (API) | 049 | M |
-| S10-2 The traces and the incident timeline in the console | 050 (to write) | S |
+| S10-2 The traces and the incident timeline in the console | 050 | S |
 
 Exit: the trace export of an incident is imported into an engagement and its spans line up with
 the engagement's findings in time order, without any prompt text stored.
