@@ -12,7 +12,7 @@ import os
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session
 
 TEST_URL = os.environ.get("KHANDAQ_TEST_DATABASE_URL")
@@ -1030,3 +1030,63 @@ def test_a_trace_id_of_nul_or_blank_is_refused_and_never_a_500(env):
         "span",
         "span",
     ]
+
+
+def test_a_time_outside_the_safe_year_margin_is_refused(env):
+    """A time at the edge of year 9999 (or 0001) is in UTC range, but PostgreSQL returns it in
+    the session's time zone, where it can leave years 1..9999 and break every read of the
+    engagement for good. The import refuses it instead (max. zone offset is +-14 h)."""
+    client, db = env
+    eng = _engagement(client, db, "extreme-times")
+    for start, end in (
+        ("9999-12-31T23:00:00.000Z", "9999-12-31T23:59:59.000Z"),
+        ("0001-01-01T00:00:00.000Z", "0001-01-01T00:10:00.000Z"),
+    ):
+        payload = langfuse_trace()
+        payload["observations"][0]["startTime"] = start
+        payload["observations"][0]["endTime"] = end
+        r = _import(client, eng, payload)
+        assert r.status_code == 422, (start, r.text)
+    # The OTLP path reaches the same upper edge with numeric unix nanos.
+    otlp = otel_export()
+    for span in otlp["resourceSpans"][0]["scopeSpans"][0]["spans"]:
+        span["startTimeUnixNano"] = 253402297200000000000  # 9999-12-31T23:00:00Z
+        span["endTimeUnixNano"] = 253402300799000000000
+    assert _import(client, eng, otlp).status_code == 422
+    with db.begin() as conn:
+        rows = conn.execute(
+            text("SELECT count(*) FROM incident_spans WHERE engagement_id = :e"), {"e": eng}
+        ).scalar_one()
+    assert rows == 0
+
+
+def test_reads_work_in_a_non_utc_session_zone_after_a_near_edge_import(env):
+    """A time inside the margin survives a session zone east of UTC (9998-12-31T23:00Z is
+    9999-01-01 00:00 in Europe/Berlin) and the three read routes answer (spec 049 rule 2)."""
+    client, db = env
+    eng = _engagement(client, db, "near-edge-zone")
+    payload = langfuse_trace()
+    payload["observations"][0]["startTime"] = "9998-12-31T23:00:00.000Z"
+    payload["observations"][0]["endTime"] = "9998-12-31T23:30:00.000Z"
+    assert _import(client, eng, payload).status_code == 201
+    _finding(db, eng, _utc("2026-12-19T10:00:00+00:00"), title="still readable")
+
+    def _berlin(dbapi_conn, conn_record, conn_proxy):
+        cursor = dbapi_conn.cursor()
+        cursor.execute("SET TIME ZONE 'Europe/Berlin'")
+        cursor.close()
+
+    event.listen(db, "checkout", _berlin)
+    try:
+        listed = client.get(f"/api/engagements/{eng}/traces", headers=OWNER)
+        assert listed.status_code == 200, listed.text
+        assert listed.json()[0]["trace_id"] == "lf-trace-1"
+        one = client.get(f"/api/engagements/{eng}/traces/lf-trace-1", headers=OWNER)
+        assert one.status_code == 200, one.text
+        starts = {_utc(s["started_at"]) for s in one.json()["spans"]}
+        assert _utc("9998-12-31T23:00:00+00:00") in starts
+        timeline = client.get(f"/api/engagements/{eng}/incident-timeline", headers=OWNER)
+        assert timeline.status_code == 200, timeline.text
+        assert {e["kind"] for e in timeline.json()["entries"]} == {"finding", "span"}
+    finally:
+        event.remove(db, "checkout", _berlin)

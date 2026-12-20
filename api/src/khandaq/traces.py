@@ -39,6 +39,11 @@ MAX_MODEL_CHARS = 200
 MAX_ID_CHARS = 128
 # The range of the Integer columns the token counts are stored in.
 MAX_TOKEN_COUNT = 2_147_483_647
+# A kept time must stay inside years 1..9999 in every session time zone (offsets reach
+# +-14 h), because PostgreSQL returns `timestamptz` in the session's zone and psycopg cannot
+# build a datetime outside years 1..9999: one span at the edge would break every read.
+EARLIEST_YEAR = 2
+LATEST_YEAR = 9998
 # Most spans one INSERT statement carries. A row binds 16 parameters and a PostgreSQL
 # statement has room for 65,535, so more than 4,095 rows in one statement fail.
 SPAN_INSERT_CHUNK = 1_000
@@ -203,6 +208,8 @@ def _nanos_time(value: Any, where: str, what: str) -> tuple[int, dt.datetime]:
         at = dt.datetime.fromtimestamp(seconds, dt.UTC).replace(microsecond=fraction // 1000)
     except (OverflowError, OSError, ValueError) as exc:
         raise TraceImportError(f"{where}: {what} is out of range") from exc
+    if not EARLIEST_YEAR <= at.year <= LATEST_YEAR:
+        raise TraceImportError(f"{where}: {what} is out of range")
     return nanos, at
 
 
@@ -216,9 +223,12 @@ def _iso_time(value: Any, where: str, what: str) -> dt.datetime:
     if at.tzinfo is None:
         raise TraceImportError(f"{where}: {what} carries no time zone")
     try:
-        return at.astimezone(dt.UTC)
+        at = at.astimezone(dt.UTC)
     except (OverflowError, OSError, ValueError) as exc:
         raise TraceImportError(f"{where}: {what} is out of range") from exc
+    if not EARLIEST_YEAR <= at.year <= LATEST_YEAR:
+        raise TraceImportError(f"{where}: {what} is out of range")
+    return at
 
 
 def _list_field(container: dict, key: str, where: str) -> list:

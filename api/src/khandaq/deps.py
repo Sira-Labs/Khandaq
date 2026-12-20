@@ -33,7 +33,11 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 @lru_cache
 def _engine_for(url: str) -> Engine:
-    return create_engine(url, pool_pre_ping=True, future=True)
+    # Pin the session time zone: the API reads `timestamptz` values (traces, timings) and builds
+    # datetimes from them, so a host or role zone other than UTC must not change the session.
+    return create_engine(
+        url, pool_pre_ping=True, future=True, connect_args={"options": "-c timezone=UTC"}
+    )
 
 
 def get_engine() -> Engine:

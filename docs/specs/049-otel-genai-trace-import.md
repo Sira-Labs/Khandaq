@@ -112,7 +112,9 @@ into Khandaq.
    non-integer (or boolean/float) token count or one above the 32-bit storage range, a
    non-integer or out-of-range `status.code`, an over-long string (name > 300, system or
    operation > 100, model > 200, trace or span id > 128 chars), a text holding a NUL or a lone
-   surrogate, a time without a zone or one whose UTC conversion leaves the date range —
+   surrogate, a time without a zone or one whose UTC conversion leaves the date range (a kept
+   time must lie inside years 2..9998 UTC, so it stays inside years 1..9999 in any session time
+   zone) —
    refuses the whole import with **422** naming the span; nothing is stored, nothing is audited.
    So does a body that is not JSON (NaN and Infinity included).
 3. **Only the documented scalars are extracted, never text.** From OTel attributes only
