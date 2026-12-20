@@ -8,6 +8,7 @@ import { ReportPanel } from "../components/ReportPanel";
 import { RunsPanel } from "../components/RunsPanel";
 import { ScannerConsensusPanel } from "../components/ScannerConsensusPanel";
 import { SetupPanel } from "../components/SetupPanel";
+import { TracesPanel } from "../components/TracesPanel";
 import { adapterInputs, datasetTargets, launcherTargetLabel, targetsFor } from "../launcher";
 import { navigate } from "../router";
 
@@ -249,6 +250,8 @@ export function Engagement({ engagementId }: { engagementId: string }) {
       <ScannerConsensusPanel engagementId={engagementId} targets={targets.data ?? []} />
 
       <GuardrailPanel engagementId={engagementId} targets={targets.data ?? []} />
+
+      <TracesPanel engagementId={engagementId} />
 
       <CampaignsPanel engagementId={engagementId} />
 

@@ -114,6 +114,45 @@ describe("api client", () => {
     expect(sentHeaders(1)["X-Khandaq-CSRF"]).toBeUndefined();
   });
 
+  it("listTraces, getTrace and incidentTimeline read the trace routes", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
+    fetchMock.mockResolvedValueOnce(json(200, []));
+    fetchMock.mockResolvedValueOnce(json(200, { trace_id: "t1", spans: [] }));
+    fetchMock.mockResolvedValueOnce(
+      json(200, { engagement_id: "eng_1", from: null, to: null, truncated: false, entries: [] }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      json(200, { engagement_id: "eng_1", from: null, to: null, truncated: false, entries: [] }),
+    );
+    const { api } = await import("../api");
+    await api.me();
+    await api.listTraces("eng_1");
+    await api.getTrace("eng_1", "t1");
+    await api.incidentTimeline("eng_1");
+    // Each option goes out as its own query parameter, and only when given (spec 049, 050).
+    await api.incidentTimeline("eng_1", { from: "2026-12-19T10:00:00Z", traceId: "a/b", limit: 5 });
+
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/engagements/eng_1/traces");
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/engagements/eng_1/traces/t1");
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/engagements/eng_1/incident-timeline");
+    expect(fetchMock.mock.calls[4][0]).toBe(
+      "/api/engagements/eng_1/incident-timeline?from=2026-12-19T10%3A00%3A00Z&trace_id=a%2Fb&limit=5",
+    );
+    for (const call of [1, 2, 3, 4]) {
+      expect((fetchMock.mock.calls[call][1] as RequestInit).method).toBe("GET");
+      expect(sentHeaders(call)["X-Khandaq-CSRF"]).toBeUndefined();
+    }
+  });
+
+  it("getTrace URL-encodes a trace id holding a slash", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
+    fetchMock.mockResolvedValueOnce(json(200, { trace_id: "gateway/chat", spans: [] }));
+    const { api } = await import("../api");
+    await api.me();
+    await api.getTrace("eng_1", "gateway/chat");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/engagements/eng_1/traces/gateway%2Fchat");
+  });
+
   it("builds a login URL that only returns to a same-origin path", async () => {
     const { loginUrl } = await import("../api");
     expect(loginUrl("/eng/eng_1")).toBe("/api/auth/login?method=google&next=%2Feng%2Feng_1");
