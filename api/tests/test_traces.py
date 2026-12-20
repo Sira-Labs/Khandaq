@@ -825,6 +825,34 @@ def test_an_uppercase_otel_trace_id_is_read_like_its_lowercase_form(env):
     assert client.get(f"{base}/gateway%2Fchat", headers=OWNER).status_code == 404
 
 
+def test_a_langfuse_trace_with_an_uppercase_hex_id_is_read_back(env):
+    """A Langfuse trace id that happens to be 32 hex is stored as given and read in either case."""
+    client, db = env
+    eng = _engagement(client, db, "upper-hex")
+    upper = "ABCDEF0123456789ABCDEF0123456789"
+    trace = langfuse_trace()
+    trace["id"] = upper
+    for obs in trace["observations"]:
+        obs["traceId"] = upper
+    assert _import(client, eng, trace).status_code == 201
+    base = f"/api/engagements/{eng}/traces"
+    listed = client.get(base, headers=OWNER)
+    assert listed.status_code == 200, listed.text
+    assert [t["trace_id"] for t in listed.json()] == [upper]
+    for form in (upper, upper.lower()):
+        read = client.get(f"{base}/{form}", headers=OWNER)
+        assert read.status_code == 200, read.text
+        assert read.json()["trace_id"] == upper
+        assert len(read.json()["spans"]) == 2
+    timeline = client.get(
+        f"/api/engagements/{eng}/incident-timeline?trace_id={upper.lower()}", headers=OWNER
+    )
+    assert timeline.status_code == 200, timeline.text
+    entries = timeline.json()["entries"]
+    assert [e["kind"] for e in entries] == ["span", "span"]
+    assert all(e["trace_id"] == upper for e in entries)
+
+
 def test_tied_spans_of_two_traces_sort_by_span_then_trace_id(env):
     client, db = env
     eng = _engagement(client, db, "ties")

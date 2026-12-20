@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
-import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
@@ -157,17 +156,6 @@ async def import_traces(
     return TraceImportOut.model_validate(out)
 
 
-_OTEL_HEX_ID = re.compile(r"[0-9a-fA-F]{32}")
-
-
-def _canonical_trace_id(value: str) -> str:
-    """OTel stores trace ids lowercase; accept an uppercase 32-hex id pasted from an export.
-
-    Other ids (Langfuse) are case-sensitive and pass through unchanged.
-    """
-    return value.lower() if _OTEL_HEX_ID.fullmatch(value) else value
-
-
 @router.get("/{engagement_id}/traces", response_model=list[TraceSummaryOut])
 def list_traces(
     access: EngagementAccess = Depends(require_engagement_role()),
@@ -185,16 +173,18 @@ def get_trace(
     """One trace's stored spans in time order; 404 when this engagement has none of it.
 
     ``trace_id`` is a path parameter, so a Langfuse trace id that holds a slash (``gateway/chat``)
-    is read through its URL-encoded form instead of being cut at the slash.
+    is read through its URL-encoded form instead of being cut at the slash. A 32-hex id is read
+    case-insensitively and the answer carries the stored id.
     """
     # No stored span can hold a NUL (the import refuses one), and PostgreSQL refuses the query.
     if "\x00" in trace_id:
         raise HTTPException(404, "trace not found in this engagement")
-    trace_id = _canonical_trace_id(trace_id)
     spans = traces.trace_spans(access.session, access.engagement.id, trace_id)
     if spans is None:
         raise HTTPException(404, "trace not found in this engagement")
-    return TraceOut(trace_id=trace_id, spans=[SpanOut.model_validate(span) for span in spans])
+    return TraceOut(
+        trace_id=spans[0].trace_id, spans=[SpanOut.model_validate(span) for span in spans]
+    )
 
 
 def _utc(value: dt.datetime | None, name: str) -> dt.datetime | None:
@@ -227,8 +217,6 @@ def incident_timeline(
     # A blank (whitespace-only) filter matches nothing stored: refuse it instead of hiding findings.
     if trace_id is not None and not trace_id.strip():
         raise HTTPException(422, "'trace_id' must not be blank")
-    if trace_id is not None:
-        trace_id = _canonical_trace_id(trace_id)
     entries, truncated = traces.timeline(
         access.session,
         access.engagement.id,

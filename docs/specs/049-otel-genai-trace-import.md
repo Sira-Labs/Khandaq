@@ -71,8 +71,10 @@ into Khandaq.
 - **`GET /api/engagements/{engagement_id}/traces/{trace_id}`** — any member. `trace_id` is a path
   parameter, so a Langfuse id holding a slash (`gateway/chat`) is read through its URL-encoded
   form rather than cut at the slash. A 32-hex `trace_id` is read case-insensitively (OTel stores
-  it lowercased, so an id pasted uppercase from an export finds the trace); any other id, e.g.
-  a Langfuse id, is compared as given. A `trace_id` holding a NUL is **404** (no stored id can
+  it lowercased, so an id pasted uppercase from an export finds the trace; a Langfuse id that
+  happens to be 32 hex is stored as exported and found in either case) and the answer carries the
+  stored `trace_id`; any other id, e.g. a Langfuse id, is compared as given. A `trace_id` holding
+  a NUL is **404** (no stored id can
   hold one, and PostgreSQL refuses the query). `TraceOut` `{trace_id, spans: [SpanOut]}` ordered by
   `started_at`, `span_id`; **404** when the engagement has no span of that trace. `SpanOut`:
   `{span_id, parent_span_id, trace_id, name, operation, system, model, status, started_at,

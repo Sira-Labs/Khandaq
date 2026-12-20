@@ -14,6 +14,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, NoReturn
 
@@ -37,6 +38,8 @@ MAX_SYSTEM_CHARS = 100
 MAX_OPERATION_CHARS = 100
 MAX_MODEL_CHARS = 200
 MAX_ID_CHARS = 128
+# An OTel trace id is 32 hex chars; such an id is read case-insensitively (spec 049).
+_HEX32_ID = re.compile(r"[0-9a-fA-F]{32}")
 # The range of the Integer columns the token counts are stored in.
 MAX_TOKEN_COUNT = 2_147_483_647
 # A kept time must stay inside years 1..9999 in every session time zone (offsets reach
@@ -639,11 +642,25 @@ def trace_summaries(session: Session, engagement_id: str) -> list[TraceSummary]:
     return summaries
 
 
+def _trace_id_filter(trace_id: str):
+    """The filter on a trace id: a 32-hex id is read case-insensitively, any other as given.
+
+    OTel stores trace ids lowercased, so an id pasted uppercase from an export finds the trace.
+    A Langfuse id is stored as exported and is case-sensitive, but one that happens to be 32 hex
+    is read case-insensitively too (spec 049), so the match is on the lowercased column there —
+    the stored value is returned from the rows.
+    """
+    column = IncidentSpan.trace_id
+    if _HEX32_ID.fullmatch(trace_id):
+        return func.lower(column) == trace_id.lower()
+    return column == trace_id
+
+
 def trace_spans(session: Session, engagement_id: str, trace_id: str) -> list[SpanEntry] | None:
     """One trace's spans in time order, or ``None`` when this engagement has no span of it."""
     rows = session.scalars(
         select(IncidentSpan)
-        .where(IncidentSpan.engagement_id == engagement_id, IncidentSpan.trace_id == trace_id)
+        .where(IncidentSpan.engagement_id == engagement_id, _trace_id_filter(trace_id))
         .order_by(IncidentSpan.started_at, IncidentSpan.span_id)
     ).all()
     if not rows:
@@ -709,7 +726,7 @@ def timeline(
     if until is not None:
         span_stmt = span_stmt.where(IncidentSpan.started_at <= until)
     if trace_id is not None:
-        span_stmt = span_stmt.where(IncidentSpan.trace_id == trace_id)
+        span_stmt = span_stmt.where(_trace_id_filter(trace_id))
     span_stmt = span_stmt.order_by(
         IncidentSpan.started_at,
         IncidentSpan.span_id.collate("C"),

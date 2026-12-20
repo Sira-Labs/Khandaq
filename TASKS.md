@@ -875,8 +875,17 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       engine (`deps._engine_for`) pins the session time zone to UTC while keeping an `options`
       value already in `KHANDAQ_DATABASE_URL`. Decisions: a kept time must lie inside years
       2..9998 UTC so no session zone can leave years 1..9999; the UTC pin applies to every API
-      connection, not only the trace routes. Tests: `api/tests/test_traces.py`
-      (45 cases incl. 16 malformed-span variants and an import of 4,100 spans), migration `0017`
+      connection, not only the trace routes. Third re-review (DeepSeek: 1 blocking): a Langfuse
+      id that is 32 hex was lowercased for the lookup but stored as exported, so neither case
+      found it; the filter now matches a 32-hex id on the lowercased column for both reads
+      (`traces._trace_id_filter`) and the answer carries the stored id
+      (`test_a_langfuse_trace_with_an_uppercase_hex_id_is_read_back`). Open should-fix from
+      that review: the engines `runs._hold_engine` and `db.schema_revision` build from the
+      session URL lose the URL's `options` and the UTC pin; `_still_writer` runs before the
+      engagement lock; the allow-list re-check in `_still_writer` is prod-only while
+      session/token sign-in enforces it in every environment. Tests: `api/tests/test_traces.py`
+      (46 cases incl. 16 malformed-span variants, an import of 4,100 spans and the uppercase
+      hex Langfuse id), migration `0017`
       in `test_migrations.py`, revision and table list in `test_schema.py`. Open follow-up
       (TASKS): a `limit` on `GET …/traces` needs a spec change. Next: the console view (spec
       050), then the remaining "not done" follow-ups of spec 045/047 and sprint 11.
