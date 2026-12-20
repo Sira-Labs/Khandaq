@@ -1127,10 +1127,14 @@ def test_reads_work_in_a_non_utc_session_zone_after_a_near_edge_import(env):
 
 def test_the_api_engine_pins_utc_and_keeps_url_options():
     """The API engine pins the session zone to UTC and keeps an `options` value from the URL."""
+    from sqlalchemy.engine import make_url
+
     from khandaq.deps import _engine_for
 
-    url = f"{TEST_URL}&options=-c%20timezone%3DAsia%2FTokyo%20-c%20statement_timeout%3D4321"
-    with _engine_for(url).connect() as conn:
+    url = make_url(TEST_URL).update_query_dict(
+        {"options": "-c timezone=Asia/Tokyo -c statement_timeout=4321"}
+    )
+    with _engine_for(url.render_as_string(hide_password=False)).connect() as conn:
         assert conn.execute(text("SHOW timezone")).scalar_one() == "UTC"
         assert conn.execute(text("SHOW statement_timeout")).scalar_one() == "4321ms"
     with _engine_for(TEST_URL).connect() as conn:
