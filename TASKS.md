@@ -900,13 +900,23 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       the 422, trace filter and clearing it, truncation, runs list pending/failed/final, markup,
       formatting, the runs key), route tests in `api.test.ts`, and the engagement page's mocks in
       `engagement.test.tsx`/`offline-launcher.test.tsx` gain the traces list and the timeline.
-      Local: `pnpm lint` and `pnpm test` (17 files, 125 tests) green. Open follow-ups (TASKS): the
+      CodeRabbit on #121: the panel is keyed on the engagement id (a navigation that keeps the
+      page's instance resets the trace filter; test `resets the traces panel's trace filter when
+      the engagement changes`), and a trace id of only dots (`.` / `..`), which a browser's URL
+      parser normalises out of a path, is recorded as a follow-up (needs a query-parameter read
+      route in spec 049).
+      Local: `pnpm lint` and `pnpm test` (17 files, 126 tests) green. Open follow-ups (TASKS): the
       import form in the console, the `limit` for `GET …/traces` (S10-1 follow-up). Next: the
       remaining "not done" follow-ups of spec 045/047 and sprint 11.
 - [ ] S10-2 follow-up — **the import form in the console**: paste or choose an OTel GenAI or
       Langfuse export and show the counts of `TraceImportOut` (spans kept/stored/duplicate/skipped,
       traces), with the 413 and 422 messages; owner/operator only (spec 049). Needs its own spec
       (a write control; the export body is the request's body, not a JSON field).
+- [ ] S10-2 follow-up — **a browser-safe lookup for dot-only trace ids** (from CodeRabbit on #121):
+      the Langfuse import accepts `.` and `..` as trace ids, but the read route takes the id as a
+      path parameter and a browser normalises a dot segment out of the path (`%2E%2E` too), so
+      `View spans` cannot read such a trace. Needs a query-parameter read route in spec 049 (and
+      its test), then `api.getTrace` to use it; the slash id keeps working as before.
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 

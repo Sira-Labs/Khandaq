@@ -179,4 +179,48 @@ describe("Engagement run launcher", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("request-rate limit"));
     expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
   });
+
+  it("resets the traces panel's trace filter when the engagement changes (spec 050)", async () => {
+    const { api } = await import("../api");
+    const { fireEvent, within } = await import("@testing-library/react");
+    vi.mocked(api.getEngagement).mockImplementation(async (id: string) => ({
+      id,
+      name: id === "eng_2" ? "Beta" : "Acme",
+      client: null,
+      state: "active",
+      owner_user_id: "usr_1",
+      authorisation_ref: "SOW-1",
+    }));
+    vi.mocked(api.listTraces).mockImplementation(async (id: string) =>
+      id === "eng_1"
+        ? [
+            {
+              trace_id: "t1",
+              spans: 1,
+              first_started_at: "2026-12-19T10:00:00Z",
+              last_ended_at: "2026-12-19T10:00:01Z",
+              models: [],
+              error_spans: 0,
+              input_tokens: null,
+              output_tokens: null,
+            },
+          ]
+        : [],
+    );
+    const { Engagement } = await import("../pages/Engagement");
+    const view = render(wrap(<Engagement engagementId="eng_1" />));
+    await screen.findByText("Acme");
+    const row = await screen.findByTestId("trace-row");
+    fireEvent.click(within(row).getByRole("button", { name: "Timeline for this trace" }));
+    await waitFor(() => expect(api.incidentTimeline).toHaveBeenLastCalledWith("eng_1", { traceId: "t1" }));
+    expect(screen.getByTestId("timeline-trace-filter")).toBeInTheDocument();
+
+    // A cached navigation keeps the Engagement instance (app.tsx): a filter of the first
+    // engagement must not be sent with the second one's timeline.
+    view.rerender(wrap(<Engagement engagementId="eng_2" />));
+    await screen.findByText("Beta");
+    expect(screen.queryByTestId("timeline-trace-filter")).toBeNull();
+    await waitFor(() => expect(api.incidentTimeline).toHaveBeenLastCalledWith("eng_2", {}));
+    expect(screen.getByText("No traces imported yet.")).toBeInTheDocument();
+  });
 });

@@ -45,7 +45,9 @@ failing model calls up with the engagement's findings — without reading JSON.
   `input_tokens`, `output_tokens`.
 - **Panel `TracesPanel`** on the engagement page, after the guardrail panel. It is shown for
   every engagement (an engagement may have no traces yet); it has two blocks, **Traces** and
-  **Incident timeline**.
+  **Incident timeline**. The panel is keyed on the engagement id: a navigation between two
+  engagements (which keeps the page's instance, `app.tsx`) starts the panel afresh, so a trace
+  filter or an opened trace of one engagement is never carried to another.
 
 ### Traces block
 
@@ -151,6 +153,8 @@ failing model calls up with the engagement's findings — without reading JSON.
       are said, and a run that turns final reads the timeline again.
 - [x] Text from the API (a trace id, a span name, a finding title, an error) carrying markup is
       shown as text; the panel has no control that writes.
+- [x] A navigation to another engagement starts the panel afresh: its trace filter is not sent
+      with the other engagement's timeline.
 - [x] Unchanged: `pnpm lint`, `pnpm test`, `make lint` and `make test` (no API change).
 
 ## Test cases
@@ -175,12 +179,17 @@ routes`, and `getTrace URL-encodes a trace id holding a slash`.
 Security: the markup test; the panel has no control that writes; the read routes are member-level
 (spec 049).
 Integration (`web/src/__tests__/engagement.test.tsx`, `web/src/__tests__/offline-launcher.test.tsx`):
-the engagement page renders the traces panel and reads the traces list and the timeline.
+the engagement page renders the traces panel and reads the traces list and the timeline, and
+`resets the traces panel's trace filter when the engagement changes`.
 
 ## Out of scope
 
 - The import form in the console (paste or choose an export, show the counts of
   `TraceImportOut`): its own follow-up; the import route is in the API (spec 049).
+- A browser-safe lookup for a trace id that is only dots (`.` or `..`): the API's read route
+  takes the id as a path parameter and a browser normalises a dot segment (even `%2E%2E`) out of
+  the path, so such an id cannot be read from the console. A query-parameter read route is an API
+  change (spec 049) and is recorded as a follow-up in `TASKS.md`.
 - A chart over time; links from a timeline finding to the findings page; a span's full digest or
   import id.
 - Sealing imported telemetry into the evidence ledger, a report section for traces, trace
