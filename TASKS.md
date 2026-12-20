@@ -877,6 +877,46 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
 - [ ] S10-1 follow-up — **a `limit` for `GET /api/engagements/{id}/traces`** (from the Hermes
       review of #119): the route lists every trace of the engagement with no pagination; spec
       049 has to name the query parameter (1..500, default 200), then the route and its test.
+- [x] S10-2 — spec 050 the traces and the incident timeline in the console (nightly run of
+      2026-12-20, UTC): `TracesPanel` on the engagement page, after the guardrail panel and for
+      every engagement. **Traces**: the trace list in the API's order (trace id, span count, first
+      start – last end, models, error spans when above 0, token sums with `—` for a null sum);
+      `View spans` reads `GET …/traces/{trace_id}` with its id URL-encoded (a Langfuse id may
+      hold a slash) and shows the spans in the API's order (status badge, name, duration,
+      started time, `operation · system · model` with `—` for null, tokens, parent, the content
+      digest shortened to `sha256:` and 12 hex); `Hide spans` closes it. **Incident timeline**:
+      `GET …/incident-timeline` with `from`/`to` as typed (trimmed, RFC 3339, sent when not
+      blank — the console validates no date, the API's 422 is shown), `limit` (digits only), and a
+      trace filter from the traces block (`Trace <id>`, `Show all entries`, "Findings belong to no
+      trace and are left out."); entries in the API's order with the kind's fields; a `truncated`
+      notice with the entries returned; an empty timeline says so. Decisions: what the API says is
+      shown as sent — order, statuses, severities, `truncated` are never derived or re-sorted; the
+      timeline follows the runs like the guardrail panel (spec 046 §5: `useRuns`, read only after
+      the runs answer, query keyed on the final runs, so a run that finishes reads it again), the
+      traces list and a trace's spans do not wait for the runs; the panel is read-only — no import
+      form (its own follow-up), no control that writes; only the read routes of spec 049 and the
+      runs list are called. Web only; no API or schema change. Tests: `web/src/__tests__/traces.test.tsx`
+      (13 cases: ordering, empty states, span read and its 404, timeline fields, query options and
+      the 422, trace filter and clearing it, truncation, runs list pending/failed/final, markup,
+      formatting, the runs key), route tests in `api.test.ts`, and the engagement page's mocks in
+      `engagement.test.tsx`/`offline-launcher.test.tsx` gain the traces list and the timeline.
+      CodeRabbit on #121: the panel is keyed on the engagement id (a navigation that keeps the
+      page's instance resets the trace filter; test `resets the traces panel's trace filter when
+      the engagement changes`), and a trace id of only dots (`.` / `..`), which a browser's URL
+      parser normalises out of a path, is recorded as a follow-up (needs a query-parameter read
+      route in spec 049).
+      Local: `pnpm lint` and `pnpm test` (17 files, 126 tests) green. Open follow-ups (TASKS): the
+      import form in the console, the `limit` for `GET …/traces` (S10-1 follow-up). Next: the
+      remaining "not done" follow-ups of spec 045/047 and sprint 11.
+- [ ] S10-2 follow-up — **the import form in the console**: paste or choose an OTel GenAI or
+      Langfuse export and show the counts of `TraceImportOut` (spans kept/stored/duplicate/skipped,
+      traces), with the 413 and 422 messages; owner/operator only (spec 049). Needs its own spec
+      (a write control; the export body is the request's body, not a JSON field).
+- [ ] S10-2 follow-up — **a browser-safe lookup for dot-only trace ids** (from CodeRabbit on #121):
+      the Langfuse import accepts `.` and `..` as trace ids, but the read route takes the id as a
+      path parameter and a browser normalises a dot segment out of the path (`%2E%2E` too), so
+      `View spans` cannot read such a trace. Needs a query-parameter read route in spec 049 (and
+      its test), then `api.getTrace` to use it; the slash id keeps working as before.
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 

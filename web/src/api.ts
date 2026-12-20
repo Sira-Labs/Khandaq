@@ -319,6 +319,83 @@ export interface GuardrailHistory {
   runs: GuardrailRun[];
 }
 
+/** One imported trace as `GET …/traces` summarises it, newest last span first (spec 049). */
+export interface TraceSummary {
+  trace_id: string;
+  spans: number;
+  first_started_at: string;
+  last_ended_at: string;
+  models: string[];
+  error_spans: number;
+  /** Null when no span of the trace has a token count. */
+  input_tokens: number | null;
+  output_tokens: number | null;
+}
+
+/** One stored span: its scalars and a digest of what it carried, never the text (spec 049). */
+export interface Span {
+  span_id: string;
+  parent_span_id: string | null;
+  trace_id: string;
+  name: string;
+  operation: string | null;
+  system: string | null;
+  model: string | null;
+  /** `unset` | `ok` | `error`, as stored. */
+  status: string;
+  started_at: string;
+  ended_at: string;
+  duration_ms: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  content_sha256: string;
+  import_id: string;
+}
+
+/** One trace's spans in time order (spec 049). */
+export interface Trace {
+  trace_id: string;
+  spans: Span[];
+}
+
+/** One entry of the incident timeline: a canonical finding or an imported span (spec 049). */
+export interface TimelineEntry {
+  kind: "finding" | "span";
+  at: string;
+  finding_id?: string | null;
+  run_id?: string | null;
+  rule_id?: string | null;
+  title?: string | null;
+  severity?: string | null;
+  status?: string | null;
+  trace_id?: string | null;
+  span_id?: string | null;
+  name?: string | null;
+  operation?: string | null;
+  model?: string | null;
+  span_status?: string | null;
+  duration_ms?: number | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+}
+
+/** The engagement's findings and imported spans in time order (spec 049). */
+export interface IncidentTimeline {
+  engagement_id: string;
+  from: string | null;
+  to: string | null;
+  truncated: boolean;
+  entries: TimelineEntry[];
+}
+
+/** The timeline's query parameters; each is sent only when given (spec 049, 050). */
+export interface TimelineQuery {
+  from?: string;
+  to?: string;
+  traceId?: string;
+  limit?: number;
+}
+
 export interface Campaign {
   id: string;
   engagement_id: string;
@@ -467,6 +544,21 @@ export const api = {
   /** Read-only (spec 045): the guardrail replays of an agent target, newest first, with their drift. */
   guardrail: (id: string, targetId: string) =>
     request<GuardrailHistory>("GET", `/engagements/${id}/targets/${targetId}/guardrail`),
+  /** Read-only (spec 049): the imported traces of an engagement, newest last span first. */
+  listTraces: (id: string) => request<TraceSummary[]>("GET", `/engagements/${id}/traces`),
+  /** Read-only (spec 049): one trace's spans in time order. A Langfuse id may hold a slash. */
+  getTrace: (id: string, traceId: string) =>
+    request<Trace>("GET", `/engagements/${id}/traces/${encodeURIComponent(traceId)}`),
+  /** Read-only (spec 049): findings and imported spans in time order, with an optional range. */
+  incidentTimeline: (id: string, opts: TimelineQuery = {}) => {
+    const q = new URLSearchParams();
+    if (opts.from) q.set("from", opts.from);
+    if (opts.to) q.set("to", opts.to);
+    if (opts.traceId) q.set("trace_id", opts.traceId);
+    if (opts.limit !== undefined) q.set("limit", String(opts.limit));
+    const qs = q.toString();
+    return request<IncidentTimeline>("GET", `/engagements/${id}/incident-timeline${qs ? `?${qs}` : ""}`);
+  },
   /** The scope pre-flight; with an adapter it also checks the adapter can honour the RoE. */
   scopeCheck: (id: string, targetId: string, params: RunParams = {}, adapter?: string) =>
     request<{ allowed: boolean; reason: string | null }>("POST", `/engagements/${id}/scope-check`, {
