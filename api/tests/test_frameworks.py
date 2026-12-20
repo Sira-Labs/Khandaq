@@ -231,9 +231,11 @@ def test_an_unknown_blank_nul_or_unmapped_framework_is_refused_and_never_a_500(
     before = len(_audit_details(eng, eng_id))
     r = client.get(f"/api/engagements/{eng_id}/report", params={"framework": value}, headers=OWNER)
     assert r.status_code == 422, r.text
-    assert needle in r.json()["detail"]
-    if needle.startswith("unknown"):
-        assert "atlas" in r.json()["detail"] and "owasp-llm-2026" in r.json()["detail"]
+    detail = r.json()["detail"]
+    assert needle in detail
+    # Every refusal names the frameworks the engagement knows (spec 051).
+    assert "this engagement knows:" in detail
+    assert "atlas" in detail and "owasp-llm-2026" in detail
     html_bad = client.get(
         f"/api/engagements/{eng_id}/report.html", params={"framework": value}, headers=OWNER
     )
@@ -280,6 +282,78 @@ def test_a_framework_recorded_on_findings_only_is_listed_and_filterable(client, 
     assert filtered["summary"]["total"] == 2
     assert {f["rule_id"] for f in filtered["findings"]} == {"acme.one", "acme.two"}
     assert filtered["filter"] == {"framework": "acme-ctl", "version": "2026.2"}
+
+
+def test_a_filter_on_a_framework_only_a_filtered_out_finding_records_keeps_its_spelling(
+    client, eng
+):
+    eng_id = _engagement_with_findings(client, "recorded-out")
+    _add_finding(
+        eng,
+        eng_id,
+        rule="acme.atlas-only",
+        mappings=[{"framework": "atlas", "id": "AML.T0043"}],
+        recorded={"versions": {"atlas": "v2026.09", "acme-ctl": "2026.5"}, "overlay": None},
+    )
+    r = client.get(
+        f"/api/engagements/{eng_id}/report", params={"framework": "ACME-CTL"}, headers=OWNER
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["summary"]["total"] == 0 and body["findings"] == []
+    # The framework is named and versioned by the engagement's findings, not by the empty result.
+    assert body["filter"] == {"framework": "acme-ctl", "version": "2026.5"}
+    assert body["frameworks"] == [
+        {
+            "framework": "acme-ctl",
+            "version": "2026.5",
+            "source": None,
+            "findings": 0,
+            "entries": [],
+        }
+    ]
+
+
+def test_a_padded_or_case_variant_table_key_keeps_its_version_and_source():
+    from khandaq import models as m
+    from khandaq import reports
+
+    finding = m.Finding(
+        id="fnd_padded",
+        engagement_id="eng_padded",
+        run_id="run_padded",
+        fingerprint="fp-padded",
+        canonical=True,
+        rule_id="acme.x",
+        title="x",
+        severity="low",
+        confidence="firm",
+        status="open",
+        body={
+            "x-khandaq": {
+                "phase": "p",
+                "mappings": [{"framework": "acme-ctl", "id": "CTL-1"}],
+                "evidence": [],
+            }
+        },
+    )
+    table = {
+        "versions": {" atlas ": " v2026.09 ", " Acme-Ctl ": "2026.1", "acme-ctl": "2026.2"},
+        "sources": {" atlas ": "https://atlas.example/", "acme-ctl": "https://acme.example/"},
+        "overlay": None,
+    }
+    coverage = reports._coverage([finding], table)
+    by = {fw["framework"]: fw for fw in coverage["frameworks"]}
+    # A padded key is matched stripped: the framework of the table keeps version and source.
+    assert by["atlas"]["version"] == "v2026.09"
+    assert by["atlas"]["source"] == "https://atlas.example/"
+    assert by["atlas"]["findings"] == 0 and by["atlas"]["entries"] == []
+    # Case-variant keys are one framework: one row, the smallest raw key's version and source.
+    assert set(by) == {"atlas", "Acme-Ctl"}
+    acme = by["Acme-Ctl"]
+    assert acme["version"] == "2026.1"
+    assert acme["source"] == "https://acme.example/"
+    assert acme["entries"] == [{"id": "CTL-1", "findings": 1}]
 
 
 def test_a_finding_naming_an_entry_twice_counts_once(client, eng):

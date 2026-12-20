@@ -108,6 +108,29 @@ def _spelling(groups: dict[str, set[str]], key: str) -> str:
     return key
 
 
+def _table_entry(
+    versions: dict, sources: dict, key: str
+) -> tuple[str, str | None, str | None] | None:
+    """The framework the mapping table in effect names for ``key``: its spelling, version and
+    source, or None when the table does not name it (stripped, case-insensitive; when the table
+    names it in more than one raw key, the smallest is used, so the answer is deterministic)."""
+    raws = sorted(str(name) for name in versions if str(name).strip().lower() == key)
+    if not raws:
+        return None
+    raw = raws[0]
+    version = versions.get(raw)
+    source_raw = next(
+        (str(name) for name in sorted(str(n) for n in sources) if str(name).strip().lower() == key),
+        None,
+    )
+    source = sources.get(source_raw) if source_raw is not None else None
+    return (
+        raw.strip(),
+        version.strip() if isinstance(version, str) and version.strip() else None,
+        source.strip() if isinstance(source, str) and source.strip() else None,
+    )
+
+
 def _known_frameworks(findings: list[Finding], table: dict) -> list[str]:
     """The framework spellings a member may filter on, sorted (for the 422 message)."""
     spellings = _framework_spellings(findings, table)
@@ -115,18 +138,18 @@ def _known_frameworks(findings: list[Finding], table: dict) -> list[str]:
 
 
 def check_framework(raw: str, findings: list[Finding], table: dict) -> str:
-    """The lower-cased framework name ``raw`` asks for, or ReportFilterError (spec 051)."""
+    """The lower-cased framework name ``raw`` asks for, or ReportFilterError (spec 051). Every
+    refusal names the frameworks the engagement knows."""
+    known = _known_frameworks(findings, table)
+    hint = f"this engagement knows: {', '.join(known) or 'none'}"
     if "\x00" in raw:
-        raise ReportFilterError("framework must not hold a NUL")
+        raise ReportFilterError(f"framework must not hold a NUL; {hint}")
     name = raw.strip()
     if not name:
-        raise ReportFilterError("framework must not be blank")
+        raise ReportFilterError(f"framework must not be blank; {hint}")
     key = name.lower()
-    known = _known_frameworks(findings, table)
     if key not in {k.lower() for k in known}:
-        raise ReportFilterError(
-            f"unknown framework {name!r}; this engagement knows: {', '.join(known) or 'none'}"
-        )
+        raise ReportFilterError(f"unknown framework {name!r}; {hint}")
     return key
 
 
@@ -142,27 +165,31 @@ def filter_findings(findings: list[Finding], key: str) -> list[Finding]:
     ]
 
 
-def _coverage(findings: list[Finding], table: dict, *, only: str | None = None) -> dict:
+def _coverage(
+    findings: list[Finding],
+    table: dict,
+    *,
+    only: str | None = None,
+    known: list[Finding] | None = None,
+) -> dict:
     """The framework coverage of these findings (spec 051).
 
     Every framework the mapping table in effect names (even one no finding touches) and every
     framework a finding records, with its version and source and the entries the findings map
     into; and the findings that map to no framework. With ``only`` (a lower-cased framework name)
     the coverage is that one framework and nothing is unmapped (the findings all map into it).
+    ``known`` is the set of findings a framework's spelling and recorded version are taken from:
+    the engagement's canonical findings, so a filtered report still names a framework that only
+    a filtered-out finding records.
     """
     raw_versions = table.get("versions")
     versions: dict = raw_versions if isinstance(raw_versions, dict) else {}
     raw_sources = table.get("sources")
     sources: dict = raw_sources if isinstance(raw_sources, dict) else {}
-    table_names = {str(name).lower(): str(name) for name in versions}
-    spellings = _framework_spellings(findings, table)
+    lookup = findings if known is None else known
+    spellings = _framework_spellings(lookup, table)
     recorded_versions: dict[str, set[str]] = {}
-    entries: dict[str, dict[str, int]] = {}
-    touched: dict[str, set[str]] = {}
-    unmapped_entries: dict[str, int] = {}
-    unmapped = 0
-
-    for f in findings:
+    for f in lookup:
         recorded = _x_khandaq(f).get("mapping_table")
         if isinstance(recorded, dict) and isinstance(recorded.get("versions"), dict):
             for name, version in recorded["versions"].items():
@@ -170,6 +197,12 @@ def _coverage(findings: list[Finding], table: dict, *, only: str | None = None) 
                     recorded_versions.setdefault(str(name).strip().lower(), set()).add(
                         version.strip()
                     )
+    entries: dict[str, dict[str, int]] = {}
+    touched: dict[str, set[str]] = {}
+    unmapped_entries: dict[str, int] = {}
+    unmapped = 0
+
+    for f in findings:
         seen: set[tuple[str, str]] = set()
         keys: set[str] = set()
         for m in _mappings_of(f):
@@ -206,10 +239,9 @@ def _coverage(findings: list[Finding], table: dict, *, only: str | None = None) 
     chosen = sorted(spellings) if only is None else [only]
     frameworks = []
     for key in chosen:
-        if key in table_names:
-            spelling = table_names[key]
-            version = versions.get(spelling)
-            source = sources.get(spelling)
+        entry = _table_entry(versions, sources, key)
+        if entry is not None:
+            spelling, version, source = entry
         else:
             spelling = _spelling(spellings.get(key, {}), key)
             recorded_set = recorded_versions.get(key)
@@ -266,15 +298,18 @@ def build_report(session: Session, engagement: Engagement, *, framework: str | N
     # Findings and comparison from one snapshot: every finding the comparison names is in the
     # findings list, and a run that finishes meanwhile is in both or in neither.
     with _snapshot(session) as snap:
-        findings = _canonical_findings(snap, engagement_id)
+        all_findings = _canonical_findings(snap, engagement_id)
         table = table_in_effect()
+        findings = all_findings
         key: str | None = None
         if framework is not None:
-            key = check_framework(framework, findings, table)
-            findings = filter_findings(findings, key)
+            key = check_framework(framework, all_findings, table)
+            findings = filter_findings(all_findings, key)
         comparison = _scanner_consensus(snap, engagement_id)
         harness = _guardrail_history(snap, engagement_id)
-        body = _assemble(findings, comparison, harness, framework=key, table=table)
+        body = _assemble(
+            findings, comparison, harness, framework=key, table=table, known=all_findings
+        )
     # The pin is read as before, on the request's session, now that the snapshot is closed.
     chain = ledger_svc.chain_status(session, engagement_id)  # root + verify from one read
     return {
@@ -293,8 +328,11 @@ def _assemble(
     *,
     framework: str | None = None,
     table: dict | None = None,
+    known: list[Finding] | None = None,
 ) -> dict:
-    """The report body for these findings (already filtered to ``framework`` when one is given)."""
+    """The report body for these findings (already filtered to ``framework`` when one is given).
+    ``known`` are the engagement's canonical findings, which spell and version a framework even
+    when the filter leaves none of them in the report."""
     table = table if table is not None else table_in_effect()
     by_severity: Counter[str] = Counter(f.severity for f in findings)
     by_framework: Counter[str] = Counter()
@@ -321,7 +359,7 @@ def _assemble(
             }
         )
 
-    coverage = _coverage(findings, table, only=framework)
+    coverage = _coverage(findings, table, only=framework, known=known)
     body: dict = {
         "summary": {
             "total": len(findings),

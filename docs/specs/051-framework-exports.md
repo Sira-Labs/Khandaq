@@ -61,9 +61,13 @@ and table versions of their framework without the rest of the engagement mixed i
     touches (it is the full framework, not only what the findings happened to name) — and any
     framework a finding of the report references that the table no longer names. Sorted by
     framework name (lower-cased, then as spelled). With a filter, only the filtered framework.
-  - `version` and `source` come from the table in effect. For a framework only recorded on
+  - `version` and `source` come from the table in effect: keys are matched trimmed and
+    case-insensitively, and when the table names a framework in more than one spelling the
+    smallest raw key decides its spelling, version and source. For a framework only recorded on
     findings the `version` is the latest recorded value (greatest in string order) and `source`
-    is `null`.
+    is `null`. When a filter is set, the spelling and version of the filtered framework come
+    from the engagement's canonical findings before filtering, so a framework only a
+    filtered-out finding records keeps its name and version.
   - `entries` lists each entry id the report's findings map into that framework: the id trimmed,
     compared exactly (an overlay writing `aml.t0051` is a different entry from `AML.T0051`),
     sorted by id, with the number of findings naming it (a finding that names the same entry
@@ -109,8 +113,9 @@ and table versions of their framework without the rest of the engagement mixed i
    the spelling returned is the table in effect's when it names the framework, else the spelling
    the findings record on their mapping table, else the one their mappings use (the smallest of
    each group, so the answer is deterministic). Entry ids are trimmed and compared exactly.
-4. **Refusals are 422 and name what is accepted.** Blank, NUL, `unmapped`, unknown. Validation
-   happens before any export is recorded, so a refused export writes no `report.exported` entry.
+4. **Refusals are 422 and name what is accepted.** Blank, NUL, `unmapped`, unknown — every one
+   names the frameworks the engagement knows. Validation happens before any export is recorded,
+   so a refused export writes no `report.exported` entry.
 5. **The pin is untouched.** `evidence.root`, `count`, `verify` and `POST …/report/verify` mean
    what they meant; `record_export` keeps writing `{format, root, count}` and adds `framework`
    only when one was given. `_was_issued` still matches on root and count.
@@ -151,6 +156,8 @@ Integration (`api/tests/test_frameworks.py`, Postgres): `test_the_report_carries
 `test_the_filter_matches_case_insensitively_and_is_trimmed`,
 `test_an_unknown_blank_nul_or_unmapped_framework_is_refused_and_never_a_500` (five values),
 `test_a_framework_recorded_on_findings_only_is_listed_and_filterable`,
+`test_a_filter_on_a_framework_only_a_filtered_out_finding_records_keeps_its_spelling`,
+`test_a_padded_or_case_variant_table_key_keeps_its_version_and_source`,
 `test_a_finding_naming_an_entry_twice_counts_once`,
 `test_unmapped_findings_are_counted_by_rule_id`,
 `test_the_frameworks_export_returns_the_coverage_document`,

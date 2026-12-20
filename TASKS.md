@@ -891,11 +891,16 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       and `findings: 0`); a framework only findings know takes the latest recorded version
       (string order) and `source: null`; the spelling is the table's, else the recorded one, else
       the mapping's (smallest each); the Navigator layer is unchanged. No schema change, no
-      console change, no core change. Tests: `api/tests/test_frameworks.py` (17 cases, 5 of them
-      refusals), `test_report.py` and `test_mapping_overlay.py` stay green; the whole api suite
-      against PostgreSQL 16 locally: 833 passed, 5 skipped, the 2 `test_db_roles` password-auth
-      tests failed as they do without password auth. Open: findings → detections, the other
-      Sprint 11 story (needs the trace tables of spec 049, open PR #119).
+      console change, no core change. CodeRabbit (3 Minor on the first head) addressed: every
+      refusal names the known frameworks (blank and NUL too), a padded or case-variant
+      framework key of the table keeps its version and source (one row, the smallest raw key),
+      and a filter on a framework only a filtered-out finding records keeps the recorded
+      spelling and version (taken from all canonical findings before filtering). Tests:
+      `api/tests/test_frameworks.py` (19 cases, 5 of them refusals), `test_report.py` and
+      `test_mapping_overlay.py` stay green; the whole api suite against PostgreSQL 16 locally:
+      833 passed, 5 skipped, the 2 `test_db_roles` password-auth tests failed as they do without
+      password auth. Open: findings → detections, the other Sprint 11 story (needs the trace
+      tables of spec 049, open PR #119).
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 
