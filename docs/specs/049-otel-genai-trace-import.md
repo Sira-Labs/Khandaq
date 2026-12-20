@@ -50,6 +50,9 @@ into Khandaq.
   source is read from the body: an object with a list `resourceSpans` is an OTLP export
   (`otel-genai`); an object with a list `observations` (one trace) or a list `traces` (several)
   is a Langfuse export (`langfuse`); anything else is "not an OTLP JSON or Langfuse trace export".
+  A closed engagement is **409** before the body is read (behaviour 8). A body that has not
+  arrived within 600 s is **408**, and an import beyond `KHANDAQ_TRACE_MAX_IMPORTS` (default
+  `2`) in flight in this API process at once is **429** with `Retry-After: 30` (behaviour 9).
   - `201` with `TraceImportOut`:
     ```json
     {"import_id": "imp_…", "source": "otel-genai", "payload_sha256": "sha256:…",
@@ -67,14 +70,16 @@ into Khandaq.
   trace has a token count).
 - **`GET /api/engagements/{engagement_id}/traces/{trace_id}`** — any member. `trace_id` is a path
   parameter, so a Langfuse id holding a slash (`gateway/chat`) is read through its URL-encoded
-  form rather than cut at the slash. `TraceOut` `{trace_id, spans: [SpanOut]}` ordered by
+  form rather than cut at the slash. A `trace_id` holding a NUL is **404** (no stored id can
+  hold one, and PostgreSQL refuses the query). `TraceOut` `{trace_id, spans: [SpanOut]}` ordered by
   `started_at`, `span_id`; **404** when the engagement has no span of that trace. `SpanOut`:
   `{span_id, parent_span_id, trace_id, name, operation, system, model, status, started_at,
   ended_at, duration_ms, input_tokens, output_tokens, content_sha256, import_id}` with
   `duration_ms = (ended_at - started_at)` in milliseconds, rounded to three decimals.
 - **`GET /api/engagements/{engagement_id}/incident-timeline`** — any member. Query parameters:
   `from`, `to` (RFC 3339, inclusive, optional; `from` after `to`, a zoneless bound or one whose
-  zone conversion leaves the date range is 422), `trace_id` (optional),
+  zone conversion leaves the date range is 422), `trace_id` (optional; non-blank, a NUL in it is
+  422),
   `limit` (1..500, default 200). `TimelineOut`:
   ```json
   {"engagement_id": "eng_…", "from": "…", "to": "…", "truncated": false,
@@ -137,6 +142,22 @@ into Khandaq.
 7. **Nothing else changes.** The scope lock, the egress forwarder, the evidence ledger, the
    report, the run lifecycle and the console are untouched. Imported telemetry is engagement
    metadata, not evidence: nothing is sealed into the ledger and no report pin covers it.
+8. **A closed engagement takes no import.** `closed` is read-only
+   (`docs/architecture/04-engagement-scope-and-authz.md`): `POST …/traces/import` into a closed
+   engagement is **409** before the body is read, and nothing is stored or audited. The importer's
+   role and the engagement's state are read again, under the lock that closing takes, before
+   anything is stored: a close that lands while the body is arriving still refuses the import
+   (409) and a role lost meanwhile is 403 — in both cases nothing is stored or audited. The read
+   routes stay open on a closed engagement.
+9. **A slow or crowded import takes no more than its share.** The request's connection is given
+   back before the body is read, so a trickled body holds no pooled database connection. A body
+   that has not arrived within 600 s is **408**. At most `KHANDAQ_TRACE_MAX_IMPORTS` (default
+   `2`, minimum `1`) imports are held in memory at once in one API process; one more is **429**
+   with `Retry-After: 30` before its body is read. A slot is kept until the import is stored or
+   refused, and given back on every way out.
+10. **A NUL or a blank trace filter is never a 500.** A `trace_id` holding a NUL is refused
+    before any query (404 on the trace route, 422 on the timeline); an empty `trace_id` on the
+    timeline is 422 rather than a filter that silently leaves the findings out.
 
 ## Acceptance criteria
 
@@ -160,6 +181,12 @@ into Khandaq.
       at the same instant) with the documented fields; `from`/`to` filter inclusively, a reversed
       range is 422, `trace_id` narrows to that trace's spans, `limit` truncates and sets
       `truncated`.
+- [x] A closed engagement refuses an import (409) and stores and audits nothing; a close or a lost
+      role that lands while the body arrives still refuses it (409 / 403) and stores nothing. The
+      import gives its connection back while the body arrives, a body that does not arrive in 600 s
+      is 408, and an import beyond `KHANDAQ_TRACE_MAX_IMPORTS` is 429 with `Retry-After: 30`.
+- [x] A NUL in `trace_id` is 404 on the trace route and 422 on the timeline, and a blank
+      `trace_id` filter is 422.
 - [x] A `viewer` reads every route and cannot import (403); a stranger gets 403; an accepted
       import writes exactly one `traces.imported` audit entry with the counts and no text.
 - [x] The schema constraints reject a bad source, a count mismatch and a duplicate
@@ -188,7 +215,16 @@ Unit / integration (`api/tests/test_traces.py`, Postgres; synthetic traces only)
 `test_an_accepted_import_writes_one_audit_entry`,
 `test_a_malformed_langfuse_observation_is_refused`,
 `test_a_langfuse_trace_id_with_a_slash_is_readable`,
-`test_tied_spans_of_two_traces_sort_by_span_then_trace_id`.
+`test_tied_spans_of_two_traces_sort_by_span_then_trace_id`,
+`test_a_closed_engagement_takes_no_import`,
+`test_a_close_that_lands_while_the_body_arrives_stops_the_import`,
+`test_an_importer_who_lost_the_role_while_importing_stores_nothing`,
+`test_the_import_holds_no_connection_while_the_body_arrives`,
+`test_one_import_more_than_the_process_holds_is_refused_before_its_body_is_read`,
+`test_a_body_that_never_arrives_is_refused_with_408`,
+`test_a_trace_id_of_nul_or_blank_is_refused_and_never_a_500`.
+
+Settings (`api/tests/test_settings.py`): `test_the_trace_import_cap_has_a_default_and_a_floor`.
 
 Migration (`api/tests/test_migrations.py`):
 `test_0017_creates_the_trace_tables_an_upgraded_install_lacks`.

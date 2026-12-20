@@ -102,6 +102,9 @@ class Settings(BaseSettings):
     # How many uploads the API holds in memory at once; one more is refused with 429. Together
     # with the size limit this bounds what uploads can take: roughly four times their product.
     artefact_max_uploads: int = Field(default=2, ge=1)
+    # How many trace imports the API holds in memory at once (spec 049); one more is refused
+    # with 429. Each import holds its body (up to 2,000,000 bytes) and its parsed spans.
+    trace_max_imports: int = Field(default=2, ge=1)
     worker_poll_seconds: float = 5.0
     # Campaigns (spec 016, ADR-0017): the shortest interval a campaign may re-run at, so a
     # schedule cannot hammer a client system. Rules of engagement still apply per run.
