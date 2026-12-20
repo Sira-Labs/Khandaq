@@ -867,6 +867,41 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       wrapper, so nothing is pinned beyond the base tag. The first image is built by the
       release run of this merge.
 
+### Sprint 11 — framework exports (phase 10)
+
+- [x] S11-1 — spec 051 framework-filtered reports and the framework coverage export (nightly run
+      of 2026-12-20, UTC): `GET …/report` and `GET …/report.html` take `framework=<name>`
+      (trimmed, matched case-insensitively against the frameworks of the mapping table in effect
+      and every framework a finding records, so an overlay no longer in effect is still named; a
+      blank value, a NUL, `unmapped` and an unknown name are 422 naming the known frameworks,
+      before any export is recorded). A filtered report lists only the canonical findings with a
+      mapping into that framework (each finding whole, with all its mappings); `summary`,
+      `by_framework`, `mapping_tables`, `frameworks` and `unmapped` are over those findings,
+      `scanner_consensus`, `guardrail` and the evidence pin stay engagement-wide, a top-level
+      `filter: {framework, version}` names the filter, and the `report.exported` audit detail
+      gains `framework` only when filtered. The report JSON carries `frameworks` (every framework
+      of the table in effect, sorted, with version, source, finding count and entry counts; an
+      entry named twice by one finding counts once; entry ids compared exactly) and `unmapped`
+      (findings whose only mapping is the core's marker or none, by rule id); the HTML has a
+      "Framework coverage" section and names an active filter (everything escaped). New
+      `GET …/report/frameworks` (the coverage as a document) and `GET …/report/frameworks.csv`
+      (`framework,version,entry,findings`, unmapped rows last, formula-looking text cells prefixed
+      with an apostrophe) — both reads like the Navigator layer: no pin, not audited. Decisions:
+      the coverage is full (a framework of the table with no finding is listed with `entries: []`
+      and `findings: 0`); a framework only findings know takes the latest recorded version
+      (string order) and `source: null`; the spelling is the table's, else the recorded one, else
+      the mapping's (smallest each); the Navigator layer is unchanged. No schema change, no
+      console change, no core change. CodeRabbit (3 Minor on the first head) addressed: every
+      refusal names the known frameworks (blank and NUL too), a padded or case-variant
+      framework key of the table keeps its version and source (one row, the smallest raw key),
+      and a filter on a framework only a filtered-out finding records keeps the recorded
+      spelling and version (taken from all canonical findings before filtering). Tests:
+      `api/tests/test_frameworks.py` (19 cases, 5 of them refusals), `test_report.py` and
+      `test_mapping_overlay.py` stay green; the whole api suite against PostgreSQL 16 locally:
+      833 passed, 5 skipped, the 2 `test_db_roles` password-auth tests failed as they do without
+      password auth. Open: findings → detections, the other Sprint 11 story (needs the trace
+      tables of spec 049, open PR #119).
+
 ## Owner / external dependencies (not software; do not block sprints on these)
 
 - [ ] Confirm the public name/domain: GitHub `Sira-Labs/Khandaq` is taken (good); check PyPI name and a

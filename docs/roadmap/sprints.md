@@ -125,7 +125,7 @@ Exit (**R2 done**): continuous monitoring with regression alerts; coverage acros
 | Sprint | Focus |
 |---|---|
 | 10 | IR/forensics: OTel GenAI / Langfuse trace import → incident timelines (phase 10) |
-| 11 | Findings → detections; full framework/Navigator exports |
+| 11 | Findings → detections; full framework/Navigator exports (✅ spec 051: framework-filtered reports and the framework coverage export, JSON and CSV; findings → detections open) |
 | 12 | SSO/SCIM, API-token hardening, multi-node adapter runners, production promotion |
 
 ## Actuals and forecast
