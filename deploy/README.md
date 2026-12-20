@@ -69,6 +69,10 @@ curl -X PUT --data-binary @model.bin -H "Content-Type: application/octet-stream"
 this (`KHANDAQ_OBJECT_STORE_URL`, the default). Stored content stays after the engagement closes,
 as its evidence does.
 
+Trace imports (`POST /api/engagements/{id}/traces/import`, spec 049) are capped at 2,000,000
+bytes per export, held in memory while they arrive (600 s at most). `KHANDAQ_TRACE_MAX_IMPORTS`
+(default 2) is how many one API process holds at once; one more is refused with 429.
+
 ### Running ART on it (spec 035)
 
 The `art` adapter runs on a `model_artifact` target and needs `dataset_target_id` in the run's

@@ -826,6 +826,113 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       tests that need password auth (the local Postgres runs with trust). Next: the remaining
       "not done" follow-ups of spec 045/047.
 
+### Sprint 10 — forensics (phase 10)
+
+- [x] S10-1 — spec 049 OTel GenAI traces imported, and the incident timeline (nightly run of
+      2026-12-19, UTC): `POST /api/engagements/{id}/traces/import` (role `owner`/`operator`)
+      takes an OpenTelemetry GenAI trace export (OTLP JSON, spans with `gen_ai.*` attributes) or
+      a Langfuse trace export (one trace with `observations`, or several under `traces`;
+      `GENERATION` observations), detected from the body; 2,000,000-byte limit (413), malformed
+      kept span or unknown format refused whole (422), nothing stored or audited. Two tables
+      (migration `0017_incident_traces`): `trace_imports` (source, payload digest and size, the
+      span counts, importing user) and `incident_spans` (ids, timing, operation/system/model,
+      status, token counts, `content_sha256`; unique `(engagement_id, trace_id, span_id)`, so a
+      re-import only counts duplicates). Only the documented scalars are read: `gen_ai.system`
+      (else `gen_ai.provider.name`), `gen_ai.operation.name`, `gen_ai.request.model` (else
+      `gen_ai.response.model`), the input/output token attributes (also the deprecated
+      `prompt_tokens`/`completion_tokens`); prompts, completions, messages and tools are never
+      read — `content_sha256` is the digest of what the span carried (canonical JSON of the OTel
+      attributes, or of Langfuse `input`/`output`). `GET …/traces` lists traces newest last span
+      first (spans, first/last time, models, error spans, token sums), `GET …/traces/{trace_id}`
+      one trace's spans in time order (404 across engagements), `GET …/incident-timeline`
+      merges canonical findings (at their run's `ended_at`, else `started_at`, else the
+      finding's `created_at`) and spans by time, finding before span at the same instant, with
+      `from`/`to` (inclusive; reversed or zoneless is 422), `trace_id` (spans only then) and
+      `limit` with `truncated`. Decisions: telemetry is engagement metadata, not evidence —
+      nothing is sealed into the ledger and no report pin covers it; an accepted import writes
+      one `traces.imported` audit entry with the counts and no text; a Langfuse observation that
+      names another `traceId` than its trace is refused; a time without a zone is refused.
+      API only (no console, no console page); no schema change to existing tables. The insert is
+      `ON CONFLICT DO NOTHING` on the unique key, so two overlapping imports store a span once and
+      the second counts it a duplicate; the timeline reads each source in its own order up to
+      `limit + 1` rows and merges them. CodeRabbit review of #119 (1 Major, 16 Minor) addressed:
+      the store/commit runs in the thread pool (not on the event loop), a Langfuse trace id
+      holding a slash is read through the URL-encoded path parameter, texts refuse NUL and lone
+      surrogates, token counts are held to the 32-bit range, `status.code` must be an integer,
+      NaN/Infinity and the decoder's integer limit are 422, collections that are not lists are
+      refused, DB timestamps are normalised to UTC before arithmetic, and a downgrade refuses
+      while an import record alone exists. Hermes reviews of #119 (both: 1 blocking) addressed:
+      the import is inserted in chunks of at most 1,000 spans per statement (a statement binds
+      16 parameters per span and allows 65,535, so more than 4,095 kept spans failed with a
+      500), `GET …/traces` groups in SQL instead of loading every span, a digit string of more
+      than 20 digits and an attribute without a value object (the key is not echoed: it may
+      hold a lone surrogate) are 422, a body nested deep enough to run the decoder out of
+      stack is never a 500 (422 where the decoder raises `RecursionError`), a malformed
+      `observations` beside a `traces` list is refused, and the timeline's tie-break
+      columns sort with `COLLATE "C"` as the Python merge does. Second re-review (Fable + GLM):
+      a whitespace-only `trace_id` on the timeline is 422 (not a 200 with no entries), a 32-hex
+      OTel trace id is read case-insensitively (Langfuse ids stay case-sensitive), and the API
+      engine (`deps._engine_for`) pins the session time zone to UTC while keeping an `options`
+      value already in `KHANDAQ_DATABASE_URL`. Decisions: a kept time must lie inside years
+      2..9998 UTC so no session zone can leave years 1..9999; the UTC pin applies to every API
+      connection, not only the trace routes. Third re-review (DeepSeek: 1 blocking): a Langfuse
+      id that is 32 hex was lowercased for the lookup but stored as exported, so neither case
+      found it; the filter now matches a 32-hex id on the lowercased column for both reads
+      (`traces._trace_id_filter`) and the answer carries the stored id
+      (`test_a_langfuse_trace_with_an_uppercase_hex_id_is_read_back`). Open should-fix from
+      that review: the engines `runs._hold_engine` and `db.schema_revision` build from the
+      session URL lose the URL's `options` and the UTC pin; `_still_writer` runs before the
+      engagement lock; the allow-list re-check in `_still_writer` is prod-only while
+      session/token sign-in enforces it in every environment. Tests: `api/tests/test_traces.py`
+      (46 cases incl. 16 malformed-span variants, an import of 4,100 spans and the uppercase
+      hex Langfuse id), migration `0017`
+      in `test_migrations.py`, revision and table list in `test_schema.py`. Open follow-up
+      (TASKS): a `limit` on `GET …/traces` needs a spec change. Next: the console view (spec
+      050), then the remaining "not done" follow-ups of spec 045/047 and sprint 11.
+- [ ] S10-1 follow-up — **a `limit` for `GET /api/engagements/{id}/traces`** (from the Hermes
+      review of #119): the route lists every trace of the engagement with no pagination; spec
+      049 has to name the query parameter (1..500, default 200), then the route and its test.
+- [x] S10-2 — spec 050 the traces and the incident timeline in the console (nightly run of
+      2026-12-20, UTC): `TracesPanel` on the engagement page, after the guardrail panel and for
+      every engagement. **Traces**: the trace list in the API's order (trace id, span count, first
+      start – last end, models, error spans when above 0, token sums with `—` for a null sum);
+      `View spans` reads `GET …/traces/{trace_id}` with its id URL-encoded (a Langfuse id may
+      hold a slash) and shows the spans in the API's order (status badge, name, duration,
+      started time, `operation · system · model` with `—` for null, tokens, parent, the content
+      digest shortened to `sha256:` and 12 hex); `Hide spans` closes it. **Incident timeline**:
+      `GET …/incident-timeline` with `from`/`to` as typed (trimmed, RFC 3339, sent when not
+      blank — the console validates no date, the API's 422 is shown), `limit` (digits only), and a
+      trace filter from the traces block (`Trace <id>`, `Show all entries`, "Findings belong to no
+      trace and are left out."); entries in the API's order with the kind's fields; a `truncated`
+      notice with the entries returned; an empty timeline says so. Decisions: what the API says is
+      shown as sent — order, statuses, severities, `truncated` are never derived or re-sorted; the
+      timeline follows the runs like the guardrail panel (spec 046 §5: `useRuns`, read only after
+      the runs answer, query keyed on the final runs, so a run that finishes reads it again), the
+      traces list and a trace's spans do not wait for the runs; the panel is read-only — no import
+      form (its own follow-up), no control that writes; only the read routes of spec 049 and the
+      runs list are called. Web only; no API or schema change. Tests: `web/src/__tests__/traces.test.tsx`
+      (13 cases: ordering, empty states, span read and its 404, timeline fields, query options and
+      the 422, trace filter and clearing it, truncation, runs list pending/failed/final, markup,
+      formatting, the runs key), route tests in `api.test.ts`, and the engagement page's mocks in
+      `engagement.test.tsx`/`offline-launcher.test.tsx` gain the traces list and the timeline.
+      CodeRabbit on #121: the panel is keyed on the engagement id (a navigation that keeps the
+      page's instance resets the trace filter; test `resets the traces panel's trace filter when
+      the engagement changes`), and a trace id of only dots (`.` / `..`), which a browser's URL
+      parser normalises out of a path, is recorded as a follow-up (needs a query-parameter read
+      route in spec 049).
+      Local: `pnpm lint` and `pnpm test` (17 files, 126 tests) green. Open follow-ups (TASKS): the
+      import form in the console, the `limit` for `GET …/traces` (S10-1 follow-up). Next: the
+      remaining "not done" follow-ups of spec 045/047 and sprint 11.
+- [ ] S10-2 follow-up — **the import form in the console**: paste or choose an OTel GenAI or
+      Langfuse export and show the counts of `TraceImportOut` (spans kept/stored/duplicate/skipped,
+      traces), with the 413 and 422 messages; owner/operator only (spec 049). Needs its own spec
+      (a write control; the export body is the request's body, not a JSON field).
+- [ ] S10-2 follow-up — **a browser-safe lookup for dot-only trace ids** (from CodeRabbit on #121):
+      the Langfuse import accepts `.` and `..` as trace ids, but the read route takes the id as a
+      path parameter and a browser normalises a dot segment out of the path (`%2E%2E` too), so
+      `View spans` cannot read such a trace. Needs a query-parameter read route in spec 049 (and
+      its test), then `api.getTrace` to use it; the slash id keeps working as before.
+
 ### Dependency maintenance (nightly runs, ADR-0018)
 
 - 2026-11-14: merged Dependabot #67 (serde_json 1.0.154), #73 (python-minor group: fastapi 0.162,

@@ -464,3 +464,77 @@ class GuardrailRun(Base):
         ),
         Index("ix_guardrail_runs_target_created", "target_id", "created_at"),
     )
+
+
+class TraceImport(Base):
+    """One accepted import of runtime telemetry into an engagement (spec 049): the source, the
+    digest of the export as received and what became of its spans. Text of the traces is never
+    here; ``incident_spans`` holds the documented scalars and a digest."""
+
+    __tablename__ = "trace_imports"
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=lambda: new_id("imp"))
+    engagement_id: Mapped[str] = mapped_column(ForeignKey("engagements.id"), nullable=False)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    spans_total: Mapped[int] = mapped_column(Integer, nullable=False)
+    spans_kept: Mapped[int] = mapped_column(Integer, nullable=False)
+    spans_stored: Mapped[int] = mapped_column(Integer, nullable=False)
+    spans_duplicate: Mapped[int] = mapped_column(Integer, nullable=False)
+    spans_skipped: Mapped[int] = mapped_column(Integer, nullable=False)
+    traces: Mapped[int] = mapped_column(Integer, nullable=False)
+    imported_by: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[dt.datetime] = _created_at()
+    __table_args__ = (
+        CheckConstraint("source in ('otel-genai','langfuse')", name="ck_trace_imports_source"),
+        CheckConstraint("payload_bytes > 0", name="ck_trace_imports_payload_bytes"),
+        CheckConstraint(
+            "spans_total >= 0 AND spans_kept >= 0 AND spans_stored >= 0 "
+            "AND spans_duplicate >= 0 AND spans_skipped >= 0 AND traces >= 0",
+            name="ck_trace_imports_counts",
+        ),
+        CheckConstraint(
+            "spans_stored + spans_duplicate = spans_kept "
+            "AND spans_kept + spans_skipped = spans_total",
+            name="ck_trace_imports_counts_add_up",
+        ),
+        Index("ix_trace_imports_engagement_created", "engagement_id", "created_at"),
+    )
+
+
+class IncidentSpan(Base):
+    """One kept span of an imported trace (spec 049): identifiers, timing, the documented
+    ``gen_ai.*`` scalars, token counts and a digest of what the span carried. Never the prompt
+    or the completion."""
+
+    __tablename__ = "incident_spans"
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=lambda: new_id("isp"))
+    engagement_id: Mapped[str] = mapped_column(ForeignKey("engagements.id"), nullable=False)
+    import_id: Mapped[str] = mapped_column(ForeignKey("trace_imports.id"), nullable=False)
+    trace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    span_id: Mapped[str] = mapped_column(Text, nullable=False)
+    parent_span_id: Mapped[str | None] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    operation: Mapped[str | None] = mapped_column(Text)
+    system: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="unset")
+    started_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    content_sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[dt.datetime] = _created_at()
+    __table_args__ = (
+        CheckConstraint("status in ('unset','ok','error')", name="ck_incident_spans_status"),
+        CheckConstraint("ended_at >= started_at", name="ck_incident_spans_time_order"),
+        CheckConstraint(
+            "(input_tokens IS NULL OR input_tokens >= 0) "
+            "AND (output_tokens IS NULL OR output_tokens >= 0)",
+            name="ck_incident_spans_tokens",
+        ),
+        UniqueConstraint(
+            "engagement_id", "trace_id", "span_id", name="uq_incident_spans_trace_span"
+        ),
+        Index("ix_incident_spans_engagement_started", "engagement_id", "started_at"),
+    )

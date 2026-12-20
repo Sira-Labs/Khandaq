@@ -225,3 +225,11 @@ def test_the_artefact_size_limit_has_a_default_and_a_floor(monkeypatch):
     assert Settings().artefact_max_uploads == 2
     with pytest.raises(ValueError):
         Settings(artefact_max_uploads=0)
+
+
+def test_the_trace_import_cap_has_a_default_and_a_floor(monkeypatch):
+    # Spec 049: an import is held in memory once, so the cap is explicit and never zero.
+    monkeypatch.delenv("KHANDAQ_TRACE_MAX_IMPORTS", raising=False)
+    assert Settings().trace_max_imports == 2
+    with pytest.raises(ValueError):
+        Settings(trace_max_imports=0)

@@ -24,6 +24,15 @@ vi.mock("../api", async (orig) => {
         { id: "tgt_data", type: "dataset", spec: { digest: DATA }, has_artefact: true, artefact_bytes: 20 },
       ]),
       listRuns: vi.fn(async () => []),
+      // The engagement page also shows the imported traces and the timeline (spec 050).
+      listTraces: vi.fn(async () => []),
+      incidentTimeline: vi.fn(async () => ({
+        engagement_id: "eng_1",
+        from: null,
+        to: null,
+        truncated: false,
+        entries: [],
+      })),
       listCampaigns: vi.fn(async () => []),
       ledger: vi.fn(async () => ({ root: null, verify: { ok: true } })),
       scopeCheck: vi.fn(),

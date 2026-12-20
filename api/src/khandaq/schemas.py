@@ -297,3 +297,91 @@ class DiffOut(BaseModel):
     findings_count: int
     worsened: bool
     created_at: dt.datetime
+
+
+class TraceImportOut(BaseModel):
+    """What one accepted import of a trace export stored (spec 049)."""
+
+    model_config = ConfigDict(from_attributes=True)
+    import_id: str
+    source: str
+    payload_sha256: str
+    payload_bytes: int
+    spans_total: int
+    spans_kept: int
+    spans_stored: int
+    spans_duplicate: int
+    spans_skipped: int
+    traces: int
+    imported_at: dt.datetime
+
+
+class TraceSummaryOut(BaseModel):
+    """One imported trace: its span count, time span, models and error count (spec 049)."""
+
+    model_config = ConfigDict(from_attributes=True)
+    trace_id: str
+    spans: int
+    first_started_at: dt.datetime
+    last_ended_at: dt.datetime
+    models: list[str]
+    error_spans: int
+    input_tokens: int | None
+    output_tokens: int | None
+
+
+class SpanOut(BaseModel):
+    """One stored span of an imported trace: scalars and a digest, never the text (spec 049)."""
+
+    model_config = ConfigDict(from_attributes=True)
+    span_id: str
+    parent_span_id: str | None
+    trace_id: str
+    name: str
+    operation: str | None
+    system: str | None
+    model: str | None
+    status: str
+    started_at: dt.datetime
+    ended_at: dt.datetime
+    duration_ms: float
+    input_tokens: int | None
+    output_tokens: int | None
+    content_sha256: str
+    import_id: str
+
+
+class TraceOut(BaseModel):
+    trace_id: str
+    spans: list[SpanOut]
+
+
+class TimelineEntryOut(BaseModel):
+    """One entry of the incident timeline: a finding or an imported span (spec 049)."""
+
+    model_config = ConfigDict(from_attributes=True)
+    kind: Literal["finding", "span"]
+    at: dt.datetime
+    finding_id: str | None = None
+    run_id: str | None = None
+    rule_id: str | None = None
+    title: str | None = None
+    severity: str | None = None
+    status: str | None = None
+    trace_id: str | None = None
+    span_id: str | None = None
+    name: str | None = None
+    operation: str | None = None
+    model: str | None = None
+    span_status: str | None = None
+    duration_ms: float | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class TimelineOut(BaseModel):
+    engagement_id: str
+    since: dt.datetime | None = Field(default=None, serialization_alias="from")
+    until: dt.datetime | None = Field(default=None, serialization_alias="to")
+    truncated: bool
+    entries: list[TimelineEntryOut]
