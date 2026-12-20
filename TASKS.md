@@ -869,8 +869,14 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       hold a lone surrogate) are 422, a body nested deep enough to run the decoder out of
       stack is never a 500 (422 where the decoder raises `RecursionError`), a malformed
       `observations` beside a `traces` list is refused, and the timeline's tie-break
-      columns sort with `COLLATE "C"` as the Python merge does. Tests: `api/tests/test_traces.py`
-      (31 cases incl. 16 malformed-span variants and an import of 4,100 spans), migration `0017`
+      columns sort with `COLLATE "C"` as the Python merge does. Second re-review (Fable + GLM):
+      a whitespace-only `trace_id` on the timeline is 422 (not a 200 with no entries), a 32-hex
+      OTel trace id is read case-insensitively (Langfuse ids stay case-sensitive), and the API
+      engine (`deps._engine_for`) pins the session time zone to UTC while keeping an `options`
+      value already in `KHANDAQ_DATABASE_URL`. Decisions: a kept time must lie inside years
+      2..9998 UTC so no session zone can leave years 1..9999; the UTC pin applies to every API
+      connection, not only the trace routes. Tests: `api/tests/test_traces.py`
+      (45 cases incl. 16 malformed-span variants and an import of 4,100 spans), migration `0017`
       in `test_migrations.py`, revision and table list in `test_schema.py`. Open follow-up
       (TASKS): a `limit` on `GET …/traces` needs a spec change. Next: the console view (spec
       050), then the remaining "not done" follow-ups of spec 045/047 and sprint 11.

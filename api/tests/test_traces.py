@@ -796,6 +796,35 @@ def test_a_langfuse_trace_id_with_a_slash_is_readable(env):
     assert len(read.json()["spans"]) == 2
 
 
+def test_an_uppercase_otel_trace_id_is_read_like_its_lowercase_form(env):
+    """OTel stores trace ids lowercase; an id pasted uppercase from an export finds the trace."""
+    client, db = env
+    eng = _engagement(client, db, "upper-id")
+    assert _import(client, eng, otel_export()).status_code == 201
+    upper = TRACE.upper()
+    assert upper != TRACE
+    read = client.get(f"/api/engagements/{eng}/traces/{upper}", headers=OWNER)
+    assert read.status_code == 200, read.text
+    assert read.json()["trace_id"] == TRACE
+    assert len(read.json()["spans"]) == 2
+    timeline = client.get(
+        f"/api/engagements/{eng}/incident-timeline?trace_id={upper}", headers=OWNER
+    )
+    assert timeline.status_code == 200, timeline.text
+    entries = timeline.json()["entries"]
+    assert [e["kind"] for e in entries] == ["span", "span"]
+    assert all(e["trace_id"] == TRACE for e in entries)
+    # A Langfuse id is case-sensitive and is not lowercased.
+    trace = langfuse_trace()
+    trace["id"] = "Gateway/Chat"
+    for obs in trace["observations"]:
+        obs["traceId"] = "Gateway/Chat"
+    assert _import(client, eng, trace).status_code == 201
+    base = f"/api/engagements/{eng}/traces"
+    assert client.get(f"{base}/Gateway%2FChat", headers=OWNER).status_code == 200
+    assert client.get(f"{base}/gateway%2Fchat", headers=OWNER).status_code == 404
+
+
 def test_tied_spans_of_two_traces_sort_by_span_then_trace_id(env):
     client, db = env
     eng = _engagement(client, db, "ties")
@@ -1025,6 +1054,10 @@ def test_a_trace_id_of_nul_or_blank_is_refused_and_never_a_500(env):
     # A blank filter is not "no filter": it would silently hide the findings.
     blank = client.get(f"{base}?trace_id=", headers=OWNER)
     assert blank.status_code == 422, blank.text
+    # Whitespace-only is blank too: no stored id is blank, so the filter would match nothing.
+    for whitespace in ("%20", "%20%20", "%09", "%0a"):
+        blank_filter = client.get(f"{base}?trace_id={whitespace}", headers=OWNER)
+        assert blank_filter.status_code == 422, (whitespace, blank_filter.text)
     assert [e["kind"] for e in client.get(base, headers=OWNER).json()["entries"]] == [
         "finding",
         "span",
@@ -1090,3 +1123,15 @@ def test_reads_work_in_a_non_utc_session_zone_after_a_near_edge_import(env):
         assert {e["kind"] for e in timeline.json()["entries"]} == {"finding", "span"}
     finally:
         event.remove(db, "checkout", _berlin)
+
+
+def test_the_api_engine_pins_utc_and_keeps_url_options():
+    """The API engine pins the session zone to UTC and keeps an `options` value from the URL."""
+    from khandaq.deps import _engine_for
+
+    url = f"{TEST_URL}&options=-c%20timezone%3DAsia%2FTokyo%20-c%20statement_timeout%3D4321"
+    with _engine_for(url).connect() as conn:
+        assert conn.execute(text("SHOW timezone")).scalar_one() == "UTC"
+        assert conn.execute(text("SHOW statement_timeout")).scalar_one() == "4321ms"
+    with _engine_for(TEST_URL).connect() as conn:
+        assert conn.execute(text("SHOW timezone")).scalar_one() == "UTC"

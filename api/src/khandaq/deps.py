@@ -17,7 +17,7 @@ from functools import lru_cache
 
 from fastapi import Depends, Header, HTTPException, Path, Request
 from sqlalchemy import create_engine, select
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session
 
 from .auth import service as auth_service
@@ -35,8 +35,17 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 def _engine_for(url: str) -> Engine:
     # Pin the session time zone: the API reads `timestamptz` values (traces, timings) and builds
     # datetimes from them, so a host or role zone other than UTC must not change the session.
+    # An `options` value already in the URL (statement_timeout, search_path, ...) is kept: the
+    # time zone flag is appended to it, and the last `-c timezone` wins in PostgreSQL.
+    parsed = make_url(url)
+    query = dict(parsed.query)
+    given = str(query.pop("options", "") or "").strip()
+    options = f"{given} -c timezone=UTC".strip()
     return create_engine(
-        url, pool_pre_ping=True, future=True, connect_args={"options": "-c timezone=UTC"}
+        parsed.set(query=query),
+        pool_pre_ping=True,
+        future=True,
+        connect_args={"options": options},
     )
 
 

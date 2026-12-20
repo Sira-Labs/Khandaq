@@ -70,7 +70,9 @@ into Khandaq.
   trace has a token count).
 - **`GET /api/engagements/{engagement_id}/traces/{trace_id}`** — any member. `trace_id` is a path
   parameter, so a Langfuse id holding a slash (`gateway/chat`) is read through its URL-encoded
-  form rather than cut at the slash. A `trace_id` holding a NUL is **404** (no stored id can
+  form rather than cut at the slash. A 32-hex `trace_id` is read case-insensitively (OTel stores
+  it lowercased, so an id pasted uppercase from an export finds the trace); any other id, e.g.
+  a Langfuse id, is compared as given. A `trace_id` holding a NUL is **404** (no stored id can
   hold one, and PostgreSQL refuses the query). `TraceOut` `{trace_id, spans: [SpanOut]}` ordered by
   `started_at`, `span_id`; **404** when the engagement has no span of that trace. `SpanOut`:
   `{span_id, parent_span_id, trace_id, name, operation, system, model, status, started_at,
@@ -158,8 +160,11 @@ into Khandaq.
    with `Retry-After: 30` before its body is read. A slot is kept until the import is stored or
    refused, and given back on every way out.
 10. **A NUL or a blank trace filter is never a 500.** A `trace_id` holding a NUL is refused
-    before any query (404 on the trace route, 422 on the timeline); an empty `trace_id` on the
-    timeline is 422 rather than a filter that silently leaves the findings out.
+    before any query (404 on the trace route, 422 on the timeline); an empty or whitespace-only
+    `trace_id` on the timeline is 422 rather than a filter that silently leaves the findings out.
+11. **The API session is pinned to UTC.** Every API connection runs with `timezone=UTC`, so a
+    `timestamptz` value is read in UTC whatever the database or role default is. An `options`
+    value in `KHANDAQ_DATABASE_URL` is kept; the time zone flag is appended to it.
 
 ## Acceptance criteria
 
