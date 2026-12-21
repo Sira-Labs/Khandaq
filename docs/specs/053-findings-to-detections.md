@@ -76,10 +76,13 @@ and on which calls — without copying prompt text into Khandaq.
 2. **Only a canonical finding is linked.** A non-canonical (duplicate) finding is **422** naming
    the canonical finding it records (`a duplicate finding cannot be linked; link its canonical
    finding fnd_…`). The canonical finding itself carries no `dedup_of`.
-3. **The span is found as the trace read finds it.** A 32-hex `trace_id` matches the stored id
-   case-insensitively (spec 049: an OTel id pasted uppercase finds the trace); any other id is
-   compared as given. The stored `trace_id` is what the detection records, so a link made with an
-   uppercase id lists the stored one.
+3. **The span is found as the trace read finds it, exact first.** An exactly stored `trace_id`
+   wins. Only when this engagement has no span with that exact id does a 32-hex id fold case (spec
+   049: an OTel id pasted uppercase finds the trace): one stored id that differs only by case
+   matches; two stored ids that differ only by case (Langfuse keeps ids as exported) make the
+   link ambiguous — **422** (`trace_id matches several stored traces; use the exact stored id`).
+   Any other id is compared as given. The stored `trace_id` is what the detection records, so a
+   link made with an uppercase id lists the stored one.
 4. **A blank id or a NUL is a 422, never a 500.** A blank (empty or whitespace-only) `finding_id`,
    `trace_id` or `span_id` is **422**; one holding a NUL is **422** before any query (PostgreSQL
    refuses a NUL in a text query).
@@ -120,7 +123,8 @@ and on which calls — without copying prompt text into Khandaq.
       over-long or NUL note is 422.
 - [x] A second link of the same finding and span is 409 and stores and audits nothing.
 - [x] A 32-hex `trace_id` in upper case links the stored span and records the stored (lower-case)
-      id; a non-hex trace id is compared as given.
+      id; a non-hex trace id is compared as given; two stored ids that differ only by case are
+      linked by their exact ids, and an id matching neither exactly is 422.
 - [x] `GET …/detections` lists newest first, filters by `finding_id`, honours `limit` (1..500,
       default 200) and refuses an out-of-range or non-integer limit and a blank or NUL filter;
       an unknown finding filter returns an empty list.
@@ -146,6 +150,7 @@ Integration (`api/tests/test_detections.py`, Postgres; synthetic traces and find
 `test_the_note_is_trimmed_blank_is_null_and_an_over_long_or_nul_note_is_refused`,
 `test_a_second_link_of_the_same_pair_is_refused`,
 `test_an_uppercase_otl_trace_id_links_the_stored_span_and_records_it`,
+`test_case_variant_trace_ids_resolve_exactly_or_are_refused`,
 `test_the_detections_list_is_newest_first_filtered_and_bounded`,
 `test_the_list_refuses_an_out_of_range_limit_and_a_blank_or_nul_finding_filter`,
 `test_deleting_a_detection_removes_it_audits_it_and_a_second_delete_is_404`,

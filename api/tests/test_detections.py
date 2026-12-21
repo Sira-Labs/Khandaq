@@ -414,6 +414,30 @@ def test_an_uppercase_otel_trace_id_links_the_stored_span_and_records_it(env):
     assert upper_lf.status_code == 404
 
 
+def test_case_variant_trace_ids_resolve_exactly_or_are_refused(env):
+    client, db = env
+    eng, f1 = _ready(client, db, "det-case-variant")
+    f2 = _finding(db, eng, "second of det-case-variant")
+    f3 = _finding(db, eng, "third of det-case-variant")
+    upper = TRACE.upper()
+    # Two Langfuse traces whose 32-hex ids differ only by case, each with observation obs-1.
+    assert _import(client, eng, langfuse_trace(TRACE)).status_code == 201
+    assert _import(client, eng, langfuse_trace(upper)).status_code == 201
+
+    exact_lower = _post(client, eng, f1, trace=TRACE, span="obs-1")
+    assert exact_lower.status_code == 201, exact_lower.text
+    assert exact_lower.json()["trace_id"] == TRACE
+    exact_upper = _post(client, eng, f2, trace=upper, span="obs-1")
+    assert exact_upper.status_code == 201, exact_upper.text
+    assert exact_upper.json()["trace_id"] == upper
+    mixed = TRACE[:1] + TRACE[1:2].upper() + TRACE[2:]
+    assert mixed not in (TRACE, upper)
+    ambiguous = _post(client, eng, f3, trace=mixed, span="obs-1")
+    assert ambiguous.status_code == 422, ambiguous.text
+    assert "several stored traces" in ambiguous.json()["detail"]
+    assert len(client.get(f"/api/engagements/{eng}/detections", headers=OWNER).json()) == 2
+
+
 # --- listing -----------------------------------------------------------------------------------
 
 

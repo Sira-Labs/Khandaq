@@ -13,14 +13,14 @@ from __future__ import annotations
 
 import datetime as dt
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import audit
 from .ledger import lock_engagement
 from .models import Engagement, Finding, IncidentDetection, IncidentSpan, User, new_id
-from .traces import _trace_id_filter
+from .traces import _HEX32_ID
 
 MAX_NOTE_CHARS = 2000
 CLOSED_MESSAGE = "a closed engagement takes no detections"
@@ -129,11 +129,40 @@ def _finding(session: Session, engagement_id: str, finding_id: str) -> Finding:
     return finding
 
 
+def _stored_trace(session: Session, engagement_id: str, trace_id: str) -> str:
+    """The stored trace id a link names. An exact stored id wins; only when none matches exactly
+    does a 32-hex id fold case (spec 049). Two stored ids that differ only by case (Langfuse keeps
+    ids as exported) make the link ambiguous: 422 asking for the exact stored id."""
+    exact = session.scalar(
+        select(IncidentSpan.trace_id)
+        .where(IncidentSpan.engagement_id == engagement_id, IncidentSpan.trace_id == trace_id)
+        .limit(1)
+    )
+    if exact is not None:
+        return exact
+    if not _HEX32_ID.fullmatch(trace_id):
+        raise DetectionError(404, "span not found in this engagement")
+    matches = session.scalars(
+        select(IncidentSpan.trace_id)
+        .where(
+            IncidentSpan.engagement_id == engagement_id,
+            func.lower(IncidentSpan.trace_id) == trace_id.lower(),
+        )
+        .distinct()
+    ).all()
+    if not matches:
+        raise DetectionError(404, "span not found in this engagement")
+    if len(matches) > 1:
+        raise DetectionError(422, "trace_id matches several stored traces; use the exact stored id")
+    return matches[0]
+
+
 def _span(session: Session, engagement_id: str, trace_id: str, span_id: str) -> IncidentSpan:
+    stored = _stored_trace(session, engagement_id, trace_id)
     span = session.scalar(
         select(IncidentSpan).where(
             IncidentSpan.engagement_id == engagement_id,
-            _trace_id_filter(trace_id),
+            IncidentSpan.trace_id == stored,
             IncidentSpan.span_id == span_id,
         )
     )
@@ -155,9 +184,10 @@ def record(
     """Record a detection of a canonical finding on a span of this engagement (spec 053).
 
     The engagement is read under the lock that closing takes; the finding must be canonical and
-    the span stored in this engagement (a 32-hex trace id matches case-insensitively, and the
-    stored id is recorded). One finding links a span once — a second link is 409. One
-    ``detection.recorded`` audit entry with the four ids and never the note; it commits.
+    the span stored in this engagement (an exact trace id wins; a 32-hex id folds case when no
+    stored id matches exactly, and the stored id is recorded). One finding links a span once — a
+    second link is 409. One ``detection.recorded`` audit entry with the four ids and never the
+    note; it commits.
     """
     finding_id = _clean_id(finding_id, "finding_id")
     trace_id = _clean_id(trace_id, "trace_id")
@@ -205,9 +235,12 @@ def record(
         },
     )
     detection_id = row.id
-    session.commit()
+    # Read the joined answer while the transaction still holds the row, before the commit gives
+    # up the lock: a concurrent removal after the commit cannot turn the answer into a 500.
     result = session.execute(_out_query().where(IncidentDetection.id == detection_id)).one()
-    return _out(result)
+    out = _out(result)
+    session.commit()
+    return out
 
 
 def list_detections(

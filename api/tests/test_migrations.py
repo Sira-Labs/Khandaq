@@ -961,7 +961,7 @@ def test_0018_creates_the_detection_table_an_upgraded_install_lacks():
             text(
                 "INSERT INTO incident_spans (id, engagement_id, import_id, trace_id, span_id, "
                 "name, status, started_at, ended_at, content_sha256) VALUES ('mig_d18sx', "
-                "'mig_d18x', 'mig_d18ix', 't', 's', 'chat', 'ok', now(), now(), 'sha256:0')"
+                "'mig_d18x', 'mig_d18ix', 't', 'sx', 'chat', 'ok', now(), now(), 'sha256:0')"
             )
         )
         conn.execute(

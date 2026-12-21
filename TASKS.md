@@ -1059,7 +1059,7 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       stranger is 403; `detection.recorded` and `detection.removed` carry only the four ids and
       never the note. No change to the trace routes, the timeline, the report, the ledger or the
       console (a detections view in the console is a follow-up). Tests: `api/tests/test_detections.py`
-      (29 cases), `test_migrations.py::test_0018_creates_the_detection_table_an_upgraded_install_lacks`,
+      (30 cases), `test_migrations.py::test_0018_creates_the_detection_table_an_upgraded_install_lacks`,
       the revision moved in `test_schema.py`; the whole api suite against PostgreSQL 16 locally:
       915 passed, 5 skipped, the 2 `test_db_roles` password-auth tests failed as they do without
       password auth.
