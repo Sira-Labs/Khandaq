@@ -53,9 +53,10 @@ building a request by hand.
   - Success (`201`): a `role="status"` line (`data-testid="trace-import-result"`) with the API's
     answer: `Imported <import_id> (<source>): <spans_total> spans total, <spans_kept> kept,
     <spans_stored> stored, <spans_duplicate> duplicate, <spans_skipped> skipped, <traces>
-    traces.` The paste and the chosen file are cleared, and the traces list and the incident
-    timeline are read again (`invalidateQueries` on `["traces", engagementId]` and
-    `["timeline", engagementId]`).
+    traces.` The paste and the chosen file are cleared, and the traces list, an expanded
+    trace's spans and the incident timeline are read again: a read of those keys still in
+    flight is cancelled first (it carries pre-import data), then `["traces", engagementId]`,
+    `["trace", engagementId]` and `["timeline", engagementId]` are invalidated.
   - Failure: `role="alert"` — `Import refused (<status>): <message>` for an `ApiError`,
     `Import failed: <message>` otherwise. The paste or chosen file stays so it can be sent
     again; a change to the input clears the previous error and result.
@@ -78,10 +79,12 @@ building a request by hand.
 4. **Nothing is kept in the page.** The export text is sent and then cleared; no export body,
    prompt or completion text is logged, stored or rendered anywhere else. After a success the
    form is empty and the counts stay until the next input change or submit.
-5. **The list catches up.** A successful import invalidates `["traces", engagementId]` and
-   `["timeline", engagementId]`, so the trace list shows the new traces and the timeline is read
-   again (spec 050's key on the final runs is unchanged); nothing is inserted or re-sorted by the
-   console.
+5. **The list catches up.** A successful import cancels a pending read of `["traces",
+   engagementId]`, `["trace", engagementId]` and `["timeline", engagementId]` (a read in flight
+   carries pre-import data, and an invalidation alone reuses it while it has no data yet), then
+   invalidates all three: the trace list shows the new traces, an expanded trace reads its spans
+   again, and the timeline is read again (spec 050's key on the final runs is unchanged).
+   Nothing is inserted or re-sorted by the console.
 6. **Untrusted text is text.** API error messages, `import_id` and source names are rendered as
    React text, never markup.
 7. **Nothing else changes.** The read blocks of spec 050, the scope lock, the egress forwarder,
@@ -100,7 +103,9 @@ building a request by hand.
       file; the button is disabled while pending or without input.
 - [x] A 413 and a 422 refusal are shown with the API's status and message; the input stays for a
       retry; a change of input clears the previous answer; a message carrying markup is text.
-- [x] A successful import clears the form and reads the traces list and the timeline again.
+- [x] A successful import clears the form and reads the traces list, an expanded trace's spans
+      and the timeline again; a pending read of those keys is cancelled so the refetch is a new
+      read, and a late pre-import answer does not replace it.
 - [x] A closed engagement shows "A closed engagement takes no traces." instead of the form.
 - [x] `pnpm lint` and `pnpm test` are green; `make lint` and `make test` are unchanged (no API
       change).
@@ -111,6 +116,8 @@ Unit / component (`web/src/__tests__/traces.test.tsx`):
 `shows the import form only to an owner or operator, and says so to the others`,
 `shows no form while the role cannot be established`,
 `imports a pasted export and shows the counts the API returned, then reads the traces and the timeline again`,
+`refreshes an expanded trace and replaces a pending trace list read after a successful import`,
+`cancels a pending traces read so the refetch after an import is a new read`,
 `imports a chosen file, and choosing a file clears the paste while typing clears the file`,
 `shows a 413 and a 422 refusal with the API's message and keeps the input`,
 `says a closed engagement takes no traces instead of the form`.

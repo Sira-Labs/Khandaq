@@ -48,12 +48,20 @@ export function TraceImportForm({ engagementId, state }: { engagementId: string;
   const importTraces = useMutation({
     gcTime: 0,
     mutationFn: () => api.importTraces(engagementId, file ?? text),
-    onSuccess: () => {
+    onSuccess: async () => {
       // The export is sent and not kept; the list catches up from the API, never by insertion.
       setText("");
       clearFile();
-      qc.invalidateQueries({ queryKey: ["traces", engagementId] });
-      qc.invalidateQueries({ queryKey: ["timeline", engagementId] });
+      // A read still in flight carries pre-import data (an empty list, a shorter timeline, an
+      // expanded trace without the new spans): cancel it so the refetch below starts a new read.
+      await Promise.all([
+        qc.cancelQueries({ queryKey: ["traces", engagementId] }),
+        qc.cancelQueries({ queryKey: ["trace", engagementId] }),
+        qc.cancelQueries({ queryKey: ["timeline", engagementId] }),
+      ]);
+      void qc.invalidateQueries({ queryKey: ["traces", engagementId] });
+      void qc.invalidateQueries({ queryKey: ["trace", engagementId] });
+      void qc.invalidateQueries({ queryKey: ["timeline", engagementId] });
     },
   });
 

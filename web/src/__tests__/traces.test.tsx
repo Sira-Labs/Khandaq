@@ -694,6 +694,51 @@ describe("trace import form (spec 052)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Import failed: network down");
   });
 
+  it("refreshes an expanded trace and replaces a pending trace list read after a successful import", async () => {
+    api.listMembers.mockResolvedValue([{ ...MEMBER_VIEWER, role: "owner" }]);
+    api.listTraces.mockResolvedValue([TRACE_A]);
+    api.getTrace
+      .mockResolvedValueOnce({ trace_id: "gateway/chat", spans: [SPAN_1] })
+      .mockResolvedValue({ trace_id: "gateway/chat", spans: [SPAN_1, SPAN_2] });
+    show();
+
+    // A trace is open with its spans read before the import.
+    const row = await screen.findByTestId("trace-row");
+    fireEvent.click(within(row).getByRole("button", { name: "View spans" }));
+    expect(await screen.findByTestId("span-row")).toHaveTextContent("retrieve");
+    expect(api.getTrace).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getByLabelText("trace export"), { target: { value: '{"traces": []}' } });
+    fireEvent.click(formButton()!);
+    await screen.findByTestId("trace-import-result");
+    // The expanded trace is read again, so a span the import added appears (CodeRabbit on #126).
+    await waitFor(() => expect(api.getTrace).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getAllByTestId("span-row")).toHaveLength(2));
+  });
+
+  it("cancels a pending traces read so the refetch after an import is a new read", async () => {
+    api.listMembers.mockResolvedValue([{ ...MEMBER_VIEWER, role: "owner" }]);
+    let release: (traces: TraceSummary[]) => void = () => {};
+    api.listTraces.mockReturnValueOnce(
+      new Promise<TraceSummary[]>((resolve) => {
+        release = resolve;
+      }),
+    );
+    api.listTraces.mockResolvedValue([TRACE_A]);
+    show();
+
+    // The first traces read is still pending when the import succeeds (CodeRabbit on #126).
+    const textarea = await screen.findByLabelText("trace export");
+    fireEvent.change(textarea, { target: { value: '{"traces": []}' } });
+    fireEvent.click(formButton()!);
+    await screen.findByTestId("trace-import-result");
+    await waitFor(() => expect(api.listTraces).toHaveBeenCalledTimes(2));
+    // The pre-import answer arriving late does not replace the new read.
+    await act(async () => release([TRACE_B]));
+    expect(await screen.findByTestId("trace-row")).toHaveTextContent("gateway/chat");
+    expect(screen.queryByText("trace-b")).toBeNull();
+  });
+
   it("says a closed engagement takes no traces instead of the form", async () => {
     api.listMembers.mockResolvedValue([{ ...MEMBER_VIEWER, role: "owner" }]);
     show("closed");

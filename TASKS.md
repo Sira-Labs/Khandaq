@@ -938,9 +938,12 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       retry; markup is text. A viewer reads "Importing traces needs the engagement owner or
       operator role.", a closed engagement "A closed engagement takes no traces.", and while
       the role is unknown (an unanswered or failed `me` or members read) no form is shown. No
-      API change. Tests: `traces.test.tsx` (6 cases), `api.test.ts` (3 cases); `pnpm lint` and
-      `pnpm test` (17 files, 135 tests) green. Open follow-ups (TASKS): the dot-only trace id
-      lookup.
+      API change. CodeRabbit on #126 (2 Minor): a pending read of the traces list, an expanded
+      trace and the timeline is cancelled before the invalidation so the refetch is a new read
+      (a late pre-import answer does not win), and `["trace", engagementId]` is invalidated too
+      so an expanded trace shows its new spans. Tests: `traces.test.tsx` (8 cases),
+      `api.test.ts` (3 cases); `pnpm lint` and `pnpm test` (17 files, 137 tests) green. Open
+      follow-ups (TASKS): the dot-only trace id lookup.
 - [ ] S10-2 follow-up — **a browser-safe lookup for dot-only trace ids** (from CodeRabbit on #121):
       the Langfuse import accepts `.` and `..` as trace ids, but the read route takes the id as a
       path parameter and a browser normalises a dot segment out of the path (`%2E%2E` too), so
