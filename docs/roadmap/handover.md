@@ -134,7 +134,7 @@ CapRover deployment notes (internal-only demo target or Ollama) are in `deploy/c
   images to GHCR on push to `main`; each adapter image is tagged with its manifest version
   (e.g. `khandaq-adapter-garak:0.17.0`) and the demo target is published too (fixed in #64).
 - **Staging:** CapRover, apps named `khandaq-stg-<role>` on `https://khandaq-stg.siralabs.org`.
-- **Auth:** real OIDC via Keycloak (BFF, `__Host-` session cookie, CSRF, revocable API tokens).
+- **Auth:** real OIDC via Keycloak (BFF, `__Host-` session cookie, CSRF, revocable API tokens that expire, spec 055; the console shows the expiry and takes a lifetime, spec 056).
   Realm exports in `deploy/keycloak/`; import with **Create realm → Resource file** (full import),
   not partial.
 - **Evidence:** AES-256-GCM at rest, envelope-wrapped under a KEK from `KHANDAQ_EVIDENCE_KEY`,
