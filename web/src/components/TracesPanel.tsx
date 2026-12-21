@@ -10,11 +10,13 @@ import {
   type TraceSummary,
 } from "../api";
 import { formatTime, isActiveRun, useRuns } from "./RunsPanel";
+import { TraceImportForm } from "./TraceImport";
 
-// The imported traces and the incident timeline in the console (spec 050). Read-only: the order,
-// the fields, the span statuses, the severities and the truncation flag are the API's answer
-// (spec 049); nothing here re-sorts, counts or decodes a trace, and nothing imports one. What a
-// span carried is a digest — no prompt or completion text exists in the API.
+// The imported traces and the incident timeline in the console (spec 050), and the import form
+// (spec 052). What the reads show is read-only: the order, the fields, the span statuses, the
+// severities and the truncation flag are the API's answer (spec 049); nothing here re-sorts,
+// counts or decodes a trace. The import form hands an export to the API unchanged and shows what
+// the API answered. What a span carried is a digest — no prompt or completion text exists.
 
 const SEVERITY_CLASS: Record<string, string> = {
   critical: "bg-red-600",
@@ -343,8 +345,8 @@ function TimelineBlock({
   );
 }
 
-/** The imported traces and the incident timeline of an engagement (spec 050). Read-only. */
-export function TracesPanel({ engagementId }: { engagementId: string }) {
+/** The imported traces, the import form and the incident timeline of an engagement (spec 050, 052). */
+export function TracesPanel({ engagementId, state }: { engagementId: string; state: string }) {
   const [traceFilter, setTraceFilter] = useState("");
   return (
     <section className="rounded border border-white/10 p-4" aria-label="Traces and incident timeline">
@@ -355,6 +357,7 @@ export function TracesPanel({ engagementId }: { engagementId: string }) {
       </p>
       <h3 className="mb-1 text-sm font-semibold">Traces</h3>
       <div data-testid="traces-block">
+        <TraceImportForm engagementId={engagementId} state={state} />
         <TracesBlock engagementId={engagementId} onFilter={setTraceFilter} />
       </div>
       <h3 className="mb-1 mt-4 text-sm font-semibold">Incident timeline</h3>

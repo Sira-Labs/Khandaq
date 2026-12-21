@@ -157,6 +157,59 @@ describe("api client", () => {
     expect(fetchMock.mock.calls[2][0]).toBe("/api/engagements/eng_1/trace?trace_id=..");
   });
 
+  it("importTraces sends the export itself with the CSRF token", async () => {
+    const out = {
+      import_id: "imp_1",
+      source: "otel-genai",
+      payload_sha256: `sha256:${"ab".repeat(32)}`,
+      payload_bytes: 21,
+      spans_total: 9,
+      spans_kept: 4,
+      spans_stored: 3,
+      spans_duplicate: 1,
+      spans_skipped: 5,
+      traces: 2,
+      imported_at: "2026-12-19T10:00:00Z",
+    };
+    fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
+    fetchMock.mockResolvedValueOnce(json(201, out));
+    const { api } = await import("../api");
+    await api.me();
+    const export_ = '{"resourceSpans": []}';
+    const stored = await api.importTraces("eng_1", export_);
+
+    expect(stored).toEqual(out);
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("/api/engagements/eng_1/traces/import");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(export_); // the export itself, not a JSON field around it
+    expect(sentHeaders(1)).toEqual({ "Content-Type": "application/json", "X-Khandaq-CSRF": "csrf-123" });
+  });
+
+  it("importTraces reports the API's refusal", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
+    fetchMock.mockResolvedValueOnce(json(422, { detail: "not an OTLP JSON or Langfuse trace export" }));
+    const { api } = await import("../api");
+    await api.me();
+    await expect(api.importTraces("eng_1", "{}")).rejects.toMatchObject({
+      status: 422,
+      message: "not an OTLP JSON or Langfuse trace export",
+    });
+  });
+
+  it("listMembers reads the engagement's members", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
+    fetchMock.mockResolvedValueOnce(
+      json(200, [{ user_id: "usr_2", role: "operator", email: "bob@acme.test" }]),
+    );
+    const { api } = await import("../api");
+    await api.me();
+    const members = await api.listMembers("eng_1");
+    expect(members).toEqual([{ user_id: "usr_2", role: "operator", email: "bob@acme.test" }]);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/engagements/eng_1/members");
+    expect(sentHeaders(1)["X-Khandaq-CSRF"]).toBeUndefined();
+  });
+
   it("builds a login URL that only returns to a same-origin path", async () => {
     const { loginUrl } = await import("../api");
     expect(loginUrl("/eng/eng_1")).toBe("/api/auth/login?method=google&next=%2Feng%2Feng_1");

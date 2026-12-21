@@ -120,9 +120,11 @@ failing model calls up with the engagement's findings — without reading JSON.
 4. **Untrusted text is text.** Trace ids, span ids and names, models, operations, systems,
    finding titles and API error messages come from imports or from runs; React renders them as
    text and they are never placed in `dangerouslySetInnerHTML` or a URL's script.
-5. **Read-only.** The panel starts no import and changes nothing: it has no import form (out of
-   scope), no control that writes, and no request other than the read routes of spec 049 and the
-   runs list. The `View spans` and `Timeline for this trace` buttons only change what is read.
+5. **Reads only, apart from the import form.** The traces block and the timeline block start no
+   import and change nothing: no control that writes, and no request other than the read routes
+   of spec 049 and the runs list. The import form of spec 052 sits in the traces block and is
+   its own write control; the `View spans` and `Timeline for this trace` buttons only change
+   what is read.
 6. **Empty is said, not left blank.** No trace: "No traces imported yet."; no timeline entries:
    "No findings or spans in this range."; the read routes write and audit nothing (spec 049).
 7. **Errors are shown where they happen.** A failed trace list, a failed trace read and a failed
@@ -152,7 +154,7 @@ failing model calls up with the engagement's findings — without reading JSON.
 - [x] The timeline is read only after the runs list has arrived, the pending and failed runs list
       are said, and a run that turns final reads the timeline again.
 - [x] Text from the API (a trace id, a span name, a finding title, an error) carrying markup is
-      shown as text; the panel has no control that writes.
+      shown as text; the read blocks have no control that writes (the import form is spec 052).
 - [x] A navigation to another engagement starts the panel afresh: its trace filter is not sent
       with the other engagement's timeline.
 - [x] Unchanged: `pnpm lint`, `pnpm test`, `make lint` and `make test` (no API change).
@@ -185,7 +187,7 @@ the engagement page renders the traces panel and reads the traces list and the t
 ## Out of scope
 
 - The import form in the console (paste or choose an export, show the counts of
-  `TraceImportOut`): its own follow-up; the import route is in the API (spec 049).
+  `TraceImportOut`): spec 052; the import route is in the API (spec 049).
 - A browser-safe lookup for a trace id that is only dots (`.` or `..`): the API's read route
   takes the id as a path parameter and a browser normalises a dot segment (even `%2E%2E`) out of
   the path, so such an id cannot be read from the console. A query-parameter read route is an API
