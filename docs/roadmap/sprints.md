@@ -53,7 +53,9 @@ target since spec 046 and the exported report carries the harness for every `age
 alerts as a worsened campaign diff, on the webhook and by email (spec 048). Sprint 10 has begun:
 an OpenTelemetry GenAI or Langfuse trace export is imported into an engagement and read as an
 incident timeline beside its findings (spec 049, API), and since spec 050 the console shows the
-traces, a trace's spans and the timeline on the engagement page.
+traces, a trace's spans and the timeline on the engagement page. Since spec 052 the console also
+imports an export itself — pasted or as a chosen JSON file — for an engagement owner or
+operator, showing the counts the API answered.
 
 ## R1 — the spine
 

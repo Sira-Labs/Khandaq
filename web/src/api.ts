@@ -89,6 +89,18 @@ async function sendBytes<T>(method: string, path: string, content: Blob): Promis
   return (await res.json()) as T;
 }
 
+/** Send the body as the request itself (a trace export, spec 052): not wrapped in a JSON field. */
+async function postRaw<T>(path: string, body: string | Blob): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method: "POST",
+    headers: headersFor("POST", "application/json"),
+    credentials: "same-origin",
+    body,
+  });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()) as T;
+}
+
 /** A file the API serves for saving (evidence, report exports): bytes plus the server's name. */
 export interface Download {
   blob: Blob;
@@ -134,6 +146,28 @@ export interface Me {
   org_role: string;
   csrf_token: string | null;
   auth: "session" | "token" | "dev";
+}
+
+/** One member of an engagement with their role there (spec 002, 052). */
+export interface Member {
+  user_id: string;
+  role: string;
+  email: string | null;
+}
+
+/** What an accepted trace import answered (spec 049): its counts, never any span text. */
+export interface TraceImportOut {
+  import_id: string;
+  source: string;
+  payload_sha256: string;
+  payload_bytes: number;
+  spans_total: number;
+  spans_kept: number;
+  spans_stored: number;
+  spans_duplicate: number;
+  spans_skipped: number;
+  traces: number;
+  imported_at: string;
 }
 
 export interface Engagement {
@@ -546,6 +580,11 @@ export const api = {
     request<GuardrailHistory>("GET", `/engagements/${id}/targets/${targetId}/guardrail`),
   /** Read-only (spec 049): the imported traces of an engagement, newest last span first. */
   listTraces: (id: string) => request<TraceSummary[]>("GET", `/engagements/${id}/traces`),
+  /** The engagement's members and their roles (spec 002); the trace import form's role gate. */
+  listMembers: (id: string) => request<Member[]>("GET", `/engagements/${id}/members`),
+  /** Owner or operator (spec 049, 052): the export itself is the body, as pasted or chosen. */
+  importTraces: (id: string, body: string | Blob) =>
+    postRaw<TraceImportOut>(`/engagements/${id}/traces/import`, body),
   /** Read-only (spec 049): one trace's spans in time order. A Langfuse id may hold a slash. */
   getTrace: (id: string, traceId: string) =>
     request<Trace>("GET", `/engagements/${id}/traces/${encodeURIComponent(traceId)}`),

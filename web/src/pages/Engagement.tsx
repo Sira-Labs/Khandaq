@@ -253,7 +253,7 @@ export function Engagement({ engagementId }: { engagementId: string }) {
 
       {/* Keyed on the engagement: App keeps one Engagement instance across a cached navigation,
           and a trace filter of another engagement must not be sent with this one's timeline. */}
-      <TracesPanel key={engagementId} engagementId={engagementId} />
+      <TracesPanel key={engagementId} engagementId={engagementId} state={eng.data.state} />
 
       <CampaignsPanel engagementId={engagementId} />
 
