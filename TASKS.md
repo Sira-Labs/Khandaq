@@ -1075,6 +1075,11 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       Tests: `detections.test.tsx` (11 cases), `api.test.ts` (the three detection routes),
       `engagement.test.tsx` (the filter resets with the engagement); `pnpm lint`, `pnpm build`
       and `pnpm test` (18 files, 151 tests) green.
+      - CodeRabbit on #129 (2 Minor): the detections list, finding drawer and trace spans read
+        errors keep the API's status (`readError`, e.g. `(503)`); a failed findings or traces
+        read shows a `role="alert"` message beside its select, and an empty read says so
+        ("No findings in this engagement yet.", "No traces imported for this engagement yet.").
+        `detections.test.tsx` now 14 cases; `pnpm lint`, `pnpm build`, `pnpm test` (154) green.
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 

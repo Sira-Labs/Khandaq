@@ -30,6 +30,13 @@ function recordRefusal(error: unknown): string {
   return `Recording failed: ${error instanceof Error ? error.message : String(error)}`;
 }
 
+/** A read error with the API's status kept, so the person sees whether it was a refusal or a
+ * temporary failure (spec 054 review). */
+function readError(what: string, error: unknown): string {
+  if (error instanceof ApiError) return `${what} (${error.status}): ${error.message}`;
+  return `${what}: ${error instanceof Error ? error.message : String(error)}`;
+}
+
 function removeRefusal(error: unknown): string {
   if (error instanceof ApiError) return `Could not remove the detection (${error.status}): ${error.message}`;
   return `Could not remove the detection: ${error instanceof Error ? error.message : String(error)}`;
@@ -54,7 +61,7 @@ function DetectionsList({
   if (q.error) {
     return (
       <p className="text-sm text-red-400" role="alert">
-        Could not load the detections: {q.error.message}
+        {readError("Could not load the detections", q.error)}
       </p>
     );
   }
@@ -221,9 +228,17 @@ function RecordDetectionForm({ engagementId, findings }: { engagementId: string;
           }}
         />
       </form>
+      {traces.error && (
+        <p className="mb-2 text-sm text-red-400" role="alert">
+          {readError("Could not load the traces", traces.error)}
+        </p>
+      )}
+      {traces.isSuccess && traces.data.length === 0 && (
+        <p className="mb-2 text-sm text-[var(--muted)]">No traces imported for this engagement yet.</p>
+      )}
       {trace.error && (
         <p className="text-sm text-red-400" role="alert">
-          Could not load the trace's spans: {trace.error.message}
+          {readError("Could not load the trace's spans", trace.error)}
         </p>
       )}
       {record.data && (
@@ -296,6 +311,14 @@ export function DetectionsPanel({ engagementId, state }: { engagementId: string;
           ))}
         </select>
       </div>
+      {findings.error && (
+        <p className="mb-2 text-sm text-red-400" role="alert">
+          {readError("Could not load the findings", findings.error)}
+        </p>
+      )}
+      {findings.isSuccess && findings.data.length === 0 && (
+        <p className="mb-2 text-sm text-[var(--muted)]">No findings in this engagement yet.</p>
+      )}
       {roleKnown && me.data && !canWrite && (
         <p className="mb-2 text-sm text-[var(--muted)]">
           Recording detections needs the engagement owner or operator role.
@@ -338,7 +361,7 @@ export function DetectionsForFinding({
   if (q.error) {
     return (
       <p className="text-sm text-red-400" role="alert">
-        Could not load the detections: {q.error.message}
+        {readError("Could not load the detections", q.error)}
       </p>
     );
   }

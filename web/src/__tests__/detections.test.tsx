@@ -470,4 +470,45 @@ describe("detections panel (spec 054)", () => {
       await screen.findByText("No detections recorded for this finding."),
     ).toBeInTheDocument();
   });
+
+  it("names the failed read beside each select with its status", async () => {
+    api.listDetections.mockRejectedValue(new ApiError(503, "store down"));
+    api.listFindings.mockRejectedValue(new ApiError(502, "bad gateway"));
+    api.listTraces.mockRejectedValue(new ApiError(504, "gateway timeout"));
+    show();
+
+    expect(await screen.findByText("Could not load the detections (503): store down")).toBeInTheDocument();
+    expect(await screen.findByText("Could not load the findings (502): bad gateway")).toBeInTheDocument();
+    expect(await screen.findByText("Could not load the traces (504): gateway timeout")).toBeInTheDocument();
+    expect(screen.getByLabelText("detection filter")).toBeInTheDocument();
+    expect(screen.getByLabelText("detection trace")).toBeInTheDocument();
+  });
+
+  it("keeps the status of a failed trace span read and of a failed finding drawer read", async () => {
+    api.getTrace.mockRejectedValue(new ApiError(500, "trace failed"));
+    const { unmount } = show();
+    const traceSelect = await screen.findByLabelText("detection trace");
+    await within(traceSelect).findByRole("option", { name: "gateway/chat" });
+    fireEvent.change(traceSelect, { target: { value: "gateway/chat" } });
+    expect(await screen.findByText("Could not load the trace's spans (500): trace failed")).toBeInTheDocument();
+    unmount();
+
+    api.listDetections.mockRejectedValue(new ApiError(503, "store down"));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <DetectionsForFinding engagementId="eng_1" findingId="fnd_1" />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Could not load the detections (503): store down")).toBeInTheDocument();
+  });
+
+  it("says when there are no findings or traces to choose from", async () => {
+    api.listFindings.mockResolvedValue([]);
+    api.listTraces.mockResolvedValue([]);
+    show();
+
+    expect(await screen.findByText("No findings in this engagement yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No traces imported for this engagement yet.")).toBeInTheDocument();
+  });
 });
