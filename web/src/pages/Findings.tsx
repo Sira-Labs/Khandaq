@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api, type Finding } from "../api";
+import { DetectionsForFinding } from "../components/DetectionsPanel";
 import { EvidenceList } from "../components/EvidenceList";
 import { navigate } from "../router";
 
@@ -91,6 +92,10 @@ export function Findings({ engagementId }: { engagementId: string }) {
             <dt className="text-[var(--muted)]">evidence</dt>
             <dd>
               <EvidenceList engagementId={engagementId} evidenceIds={selected.evidence} />
+            </dd>
+            <dt className="text-[var(--muted)]">detections</dt>
+            <dd>
+              <DetectionsForFinding engagementId={engagementId} findingId={selected.id} />
             </dd>
           </dl>
         </aside>

@@ -197,6 +197,66 @@ describe("api client", () => {
     });
   });
 
+  it("listDetections, recordDetection and removeDetection call the detection routes", async () => {
+    const det = {
+      detection_id: "det_1",
+      engagement_id: "eng_1",
+      finding_id: "fnd_1",
+      rule_id: "test.rule",
+      title: null,
+      trace_id: "gateway/chat",
+      span_id: "s2",
+      span_name: "generate",
+      span_status: "error",
+      span_started_at: "2026-12-19T10:00:00Z",
+      span_model: null,
+      note: null,
+      detected_by: "usr_1",
+      detected_by_email: "alice@acme.test",
+      detected_at: "2026-12-21T10:00:00Z",
+    };
+    fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
+    fetchMock.mockResolvedValueOnce(json(200, [det]));
+    fetchMock.mockResolvedValueOnce(json(200, []));
+    fetchMock.mockResolvedValueOnce(json(201, det));
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const { api } = await import("../api");
+    await api.me();
+
+    await api.listDetections("eng_1");
+    await api.listDetections("eng_1", "gateway/chat");
+    const recorded = await api.recordDetection("eng_1", {
+      finding_id: "fnd_1",
+      trace_id: "gateway/chat",
+      span_id: "s2",
+      note: "seen",
+    });
+    const removed = await api.removeDetection("eng_1", "det/1");
+
+    expect(recorded).toEqual(det);
+    expect(removed).toBeUndefined(); // 204 has no body
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/engagements/eng_1/detections");
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/engagements/eng_1/detections?finding_id=gateway%2Fchat");
+    const [postUrl, postInit] = fetchMock.mock.calls[3] as [string, RequestInit];
+    expect(postUrl).toBe("/api/engagements/eng_1/detections");
+    expect(postInit.method).toBe("POST");
+    expect(JSON.parse(postInit.body as string)).toEqual({
+      finding_id: "fnd_1",
+      trace_id: "gateway/chat",
+      span_id: "s2",
+      note: "seen",
+    });
+    expect(sentHeaders(3)["X-Khandaq-CSRF"]).toBe("csrf-123");
+    const [delUrl, delInit] = fetchMock.mock.calls[4] as [string, RequestInit];
+    expect(delUrl).toBe("/api/engagements/eng_1/detections/det%2F1");
+    expect(delInit.method).toBe("DELETE");
+    expect(sentHeaders(4)["X-Khandaq-CSRF"]).toBe("csrf-123");
+    for (const call of [1, 2]) {
+      expect((fetchMock.mock.calls[call][1] as RequestInit).method).toBe("GET");
+      expect(sentHeaders(call)["X-Khandaq-CSRF"]).toBeUndefined();
+    }
+  });
+
   it("listMembers reads the engagement's members", async () => {
     fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
     fetchMock.mockResolvedValueOnce(

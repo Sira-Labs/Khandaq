@@ -57,7 +57,9 @@ traces, a trace's spans and the timeline on the engagement page. Since spec 052 
 imports an export itself — pasted or as a chosen JSON file — for an engagement owner or
 operator, showing the counts the API answered. Since spec 053 an engagement member records a
 finding's **runtime detection**: a canonical finding linked to one span of the imported traces,
-listed per engagement or per finding and removable again (API).
+listed per engagement or per finding and removable again (API). Since spec 054 the console shows
+those detections beside the traces — the list newest first, a finding filter, the record form
+and Remove for an owner or operator — and a finding's detections in its drawer.
 
 ## R1 — the spine
 
@@ -132,7 +134,7 @@ Exit (**R2 done**): continuous monitoring with regression alerts; coverage acros
 | Sprint | Focus |
 |---|---|
 | 10 | IR/forensics: OTel GenAI / Langfuse trace import → incident timelines (phase 10) |
-| 11 | Findings → detections; full framework/Navigator exports (✅ spec 051: framework-filtered reports and the framework coverage export, JSON and CSV; ✅ spec 053: findings → detections — a finding linked to an imported span, API) |
+| 11 | Findings → detections; full framework/Navigator exports (✅ spec 051: framework-filtered reports and the framework coverage export, JSON and CSV; ✅ spec 053: findings → detections — a finding linked to an imported span, API; ✅ spec 054: the detections in the console — list, finding filter, record form and Remove, and a finding's detections in its drawer) |
 | 12 | SSO/SCIM, API-token hardening, multi-node adapter runners, production promotion |
 
 ### Sprint 10 — forensics (phase 10)

@@ -15,6 +15,8 @@ vi.mock("../api", async (orig) => {
       listTargets: vi.fn(async () => [{ id: "tgt_1", type: "llm_endpoint", spec: { host: "gw.acme.test" } }]),
       listRuns: vi.fn(async () => []),
       listTraces: vi.fn(async () => []),
+      listDetections: vi.fn(async () => []),
+      listFindings: vi.fn(async () => []),
       incidentTimeline: vi.fn(async () => ({
         engagement_id: "eng_1",
         from: null,
@@ -222,5 +224,46 @@ describe("Engagement run launcher", () => {
     expect(screen.queryByTestId("timeline-trace-filter")).toBeNull();
     await waitFor(() => expect(api.incidentTimeline).toHaveBeenLastCalledWith("eng_2", {}));
     expect(screen.getByText("No traces imported yet.")).toBeInTheDocument();
+  });
+
+  it("resets the detections panel's finding filter when the engagement changes (spec 054)", async () => {
+    const { api } = await import("../api");
+    const { fireEvent, within } = await import("@testing-library/react");
+    vi.mocked(api.getEngagement).mockImplementation(async (id: string) => ({
+      id,
+      name: id === "eng_2" ? "Beta" : "Acme",
+      client: null,
+      state: "active",
+      owner_user_id: "usr_1",
+      authorisation_ref: "SOW-1",
+    }));
+    vi.mocked(api.listFindings).mockResolvedValue([
+      {
+        id: "fnd_1",
+        fingerprint: "fp1",
+        rule_id: "test.rule",
+        title: "A finding",
+        severity: "high",
+        status: "open",
+        phase: null,
+        mappings: [],
+        evidence: [],
+        also_found_by: [],
+      },
+    ]);
+    const { Engagement } = await import("../pages/Engagement");
+    const view = render(wrap(<Engagement engagementId="eng_1" />));
+    await screen.findByText("Acme");
+    const filter = (await screen.findByLabelText("detection filter")) as HTMLSelectElement;
+    await within(filter).findByRole("option", { name: "test.rule — A finding" });
+    fireEvent.change(filter, { target: { value: "fnd_1" } });
+    await waitFor(() => expect(api.listDetections).toHaveBeenLastCalledWith("eng_1", "fnd_1"));
+
+    // A filter of one engagement must not be sent with another engagement's list.
+    view.rerender(wrap(<Engagement engagementId="eng_2" />));
+    await screen.findByText("Beta");
+    await waitFor(() => expect(api.listDetections).toHaveBeenLastCalledWith("eng_2", undefined));
+    const filter2 = screen.getByLabelText("detection filter") as HTMLSelectElement;
+    expect(filter2.value).toBe("");
   });
 });

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { api, type Adapter, type RunParams } from "../api";
 import { CampaignsPanel } from "../components/CampaignsPanel";
+import { DetectionsPanel } from "../components/DetectionsPanel";
 import { GuardrailPanel } from "../components/GuardrailPanel";
 import { ReportPanel } from "../components/ReportPanel";
 import { RunsPanel } from "../components/RunsPanel";
@@ -254,6 +255,9 @@ export function Engagement({ engagementId }: { engagementId: string }) {
       {/* Keyed on the engagement: App keeps one Engagement instance across a cached navigation,
           and a trace filter of another engagement must not be sent with this one's timeline. */}
       <TracesPanel key={engagementId} engagementId={engagementId} state={eng.data.state} />
+
+      {/* Keyed too: a finding filter of one engagement must not be sent with another's list. */}
+      <DetectionsPanel key={engagementId} engagementId={engagementId} state={eng.data.state} />
 
       <CampaignsPanel engagementId={engagementId} />
 
