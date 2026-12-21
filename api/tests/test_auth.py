@@ -203,7 +203,7 @@ def test_a_token_can_be_given_its_own_ttl_and_an_out_of_range_one_is_refused(cli
     assert expires <= dt.datetime.now(dt.UTC) + dt.timedelta(days=7) + dt.timedelta(seconds=5)
 
     count = len(client.get("/api/auth/tokens", headers=dev).json())
-    for bad in (0, 366, -1, "soon", 1.5):
+    for bad in (0, 366, -1, "7", "soon", 1.5, 7.0, True):
         refused = client.post(
             "/api/auth/tokens", json={"name": "bad", "ttl_days": bad}, headers=dev
         )

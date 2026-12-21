@@ -1104,6 +1104,9 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       auth; `ruff check`, `ruff format --check`, `mypy` clean. Open: the expiry in the console's
       Tokens page (follow-up), the rest of Sprint 12 (SSO/SCIM, multi-node adapter runners,
       production promotion; no spec yet).
+      - CodeRabbit on #130 (1 Minor): `ttl_days` is a `StrictInt` — `"7"`, `7.0` and `true` are
+        422 and create no token (pydantic's non-strict int coerced them to 7 or 1); the test
+        covers them.
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 

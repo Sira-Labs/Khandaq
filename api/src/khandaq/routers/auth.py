@@ -12,7 +12,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -42,8 +42,8 @@ SIGNIN_UNAVAILABLE = "/?signin=unavailable"
 class TokenCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     # Lifetime in days (spec 055): 1–365; absent = the deployment default
-    # (KHANDAQ_API_TOKEN_TTL_DAYS).
-    ttl_days: int | None = Field(default=None, ge=1, le=365)
+    # (KHANDAQ_API_TOKEN_TTL_DAYS). Strict: "7", 7.0 and true are 422, not coerced to 7 or 1.
+    ttl_days: StrictInt | None = Field(default=None, ge=1, le=365)
 
 
 def _session_cookie_name(settings: Settings) -> str:
