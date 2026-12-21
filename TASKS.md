@@ -1081,6 +1081,30 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
         ("No findings in this engagement yet.", "No traces imported for this engagement yet.").
         `detections.test.tsx` now 14 cases; `pnpm lint`, `pnpm build`, `pnpm test` (154) green.
 
+### Sprint 12 — platform hardening
+
+- [x] S12-1 — spec 055 API tokens expire (nightly run of 2026-12-21, UTC):
+      `docs/specs/055-api-token-expiry.md`. Every token carries `expires_at`
+      (`api_tokens.expires_at`, `timestamptz NOT NULL`, migration `0019_api_token_expiry`):
+      `POST /api/auth/tokens` takes an optional `ttl_days` (1–365; absent = the new setting
+      `KHANDAQ_API_TOKEN_TTL_DAYS`, default 90, bounded 1–365 when the settings are built) and
+      answers 201 with `expires_at`; `GET /api/auth/tokens` lists `expires_at`;
+      `verify_api_token` refuses a token whose `expires_at` is at or before now with the same
+      401 (`invalid or revoked API token`) as a revoked or unknown one. Migration 0019 adds the
+      column where the table lacks it, sets every existing row to `created_at + interval '90
+      days'`, then makes it NOT NULL (a token older than 90 days is expired at the upgrade and
+      must be re-minted); the downgrade drops the column. No console change (the Tokens page
+      does not show the expiry yet), no change to sessions, roles, the audit detail, the ledger
+      or the runs. Tests: `test_auth.py` (3 new: default TTL and the list, own TTL and 422 for an
+      out-of-range one, an expired token refused like a revoked one),
+      `test_settings.py::test_the_api_token_ttl_has_a_default_and_bounds`,
+      `test_migrations.py::test_0019_gives_existing_tokens_an_expiry`, `test_schema.py` revision
+      moved to `0019_api_token_expiry`. Locally on PostgreSQL 16: api suite 922 passed, 5
+      skipped, the 2 `test_db_roles` password-auth tests failed as they do without password
+      auth; `ruff check`, `ruff format --check`, `mypy` clean. Open: the expiry in the console's
+      Tokens page (follow-up), the rest of Sprint 12 (SSO/SCIM, multi-node adapter runners,
+      production promotion; no spec yet).
+
 ## Owner / external dependencies (not software; do not block sprints on these)
 
 - [ ] Confirm the public name/domain: GitHub `Sira-Labs/Khandaq` is taken (good); check PyPI name and a
