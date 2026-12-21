@@ -166,6 +166,23 @@ def list_traces(
     return [TraceSummaryOut.model_validate(summary) for summary in summaries]
 
 
+def _read_trace(session: Session, engagement_id: str, trace_id: str) -> TraceOut:
+    """One trace's stored spans in time order; 404 when this engagement has none of it.
+
+    Shared by the path route and the query route so both read the same trace the same way: a
+    32-hex id case-insensitively, the answer carrying the stored id.
+    """
+    # No stored span can hold a NUL (the import refuses one), and PostgreSQL refuses the query.
+    if "\x00" in trace_id:
+        raise HTTPException(404, "trace not found in this engagement")
+    spans = traces.trace_spans(session, engagement_id, trace_id)
+    if spans is None:
+        raise HTTPException(404, "trace not found in this engagement")
+    return TraceOut(
+        trace_id=spans[0].trace_id, spans=[SpanOut.model_validate(span) for span in spans]
+    )
+
+
 @router.get("/{engagement_id}/traces/{trace_id:path}", response_model=TraceOut)
 def get_trace(
     trace_id: str,
@@ -177,15 +194,24 @@ def get_trace(
     is read through its URL-encoded form instead of being cut at the slash. A 32-hex id is read
     case-insensitively and the answer carries the stored id.
     """
-    # No stored span can hold a NUL (the import refuses one), and PostgreSQL refuses the query.
-    if "\x00" in trace_id:
-        raise HTTPException(404, "trace not found in this engagement")
-    spans = traces.trace_spans(access.session, access.engagement.id, trace_id)
-    if spans is None:
-        raise HTTPException(404, "trace not found in this engagement")
-    return TraceOut(
-        trace_id=spans[0].trace_id, spans=[SpanOut.model_validate(span) for span in spans]
-    )
+    return _read_trace(access.session, access.engagement.id, trace_id)
+
+
+@router.get("/{engagement_id}/trace", response_model=TraceOut)
+def get_trace_by_query(
+    trace_id: str = Query(min_length=1),
+    access: EngagementAccess = Depends(require_engagement_role()),
+) -> TraceOut:
+    """One trace, named in the query string instead of the path (spec 049 follow-up).
+
+    A browser normalises a dot segment out of a path (``.`` and ``..``, their ``%2E`` forms too),
+    so a Langfuse trace id that is only dots cannot reach the path route; the query string
+    carries every id as given. The lookup is the path route's: scoped to the engagement, a
+    32-hex id in either case, 404 when the engagement has none of it. A blank id is 422.
+    """
+    if not trace_id.strip():
+        raise HTTPException(422, "'trace_id' must not be blank")
+    return _read_trace(access.session, access.engagement.id, trace_id)
 
 
 def _utc(value: dt.datetime | None, name: str) -> dt.datetime | None:

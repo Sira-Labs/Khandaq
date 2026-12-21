@@ -81,6 +81,14 @@ into Khandaq.
   `{span_id, parent_span_id, trace_id, name, operation, system, model, status, started_at,
   ended_at, duration_ms, input_tokens, output_tokens, content_sha256, import_id}` with
   `duration_ms = (ended_at - started_at)` in milliseconds, rounded to three decimals.
+- **`GET /api/engagements/{engagement_id}/trace?trace_id=…`** — any member. The same trace as the
+  path route, named in the query string instead of the path (follow-up of spec 049, from
+  CodeRabbit on #121): a browser normalises a dot segment out of a path (`..`, `.`, their
+  `%2E` forms too), so a Langfuse trace id that is only dots cannot reach the path route. The
+  query carries every id as given; a slash id reads here too. The lookup is the path route's
+  (scoped to the engagement, 32-hex in either case, answer with the stored id, **404** when the
+  engagement has none of it), a `trace_id` holding a NUL is **404**, an absent `trace_id` or a
+  blank one (empty or whitespace-only) is **422**. The path route stays as documented above.
 - **`GET /api/engagements/{engagement_id}/incident-timeline`** — any member. Query parameters:
   `from`, `to` (RFC 3339, inclusive, optional; `from` after `to`, a zoneless bound or one whose
   zone conversion leaves the date range is 422), `trace_id` (optional; non-blank, a NUL in it is
@@ -163,8 +171,9 @@ into Khandaq.
    with `Retry-After: 30` before its body is read. A slot is kept until the import is stored or
    refused, and given back on every way out.
 10. **A NUL or a blank trace filter is never a 500.** A `trace_id` holding a NUL is refused
-    before any query (404 on the trace route, 422 on the timeline); an empty or whitespace-only
-    `trace_id` on the timeline is 422 rather than a filter that silently leaves the findings out.
+    before any query (404 on both trace routes, 422 on the timeline); an empty or whitespace-only
+    `trace_id` on the timeline or the query trace route is 422 rather than a filter that silently
+    leaves the findings out; an absent `trace_id` on the query trace route is 422.
 11. **The API session is pinned to UTC.** Every API connection runs with `timezone=UTC`, so a
     `timestamptz` value is read in UTC whatever the database or role default is. An `options`
     value in `KHANDAQ_DATABASE_URL` is kept; the time zone flag is appended to it.
@@ -193,6 +202,10 @@ into Khandaq.
 - [x] `GET …/traces` lists each trace with its span count, first/last time, models, error spans
       and token sums, newest first; `GET …/traces/{trace_id}` returns one trace's spans in time
       order and 404s for a trace of another engagement.
+- [x] `GET …/trace?trace_id=…` returns the same trace for every id — a dot-only id (`.`, `..`), a
+      slash id and a 32-hex id in either case — 404s across engagements, is 404 on a NUL and 422
+      on an absent or blank `trace_id`; a viewer reads it, a stranger gets 403; the console's
+      `api.getTrace` reads through this route.
 - [x] `GET …/traces` takes `limit` (1..500, default 200): the first `limit` traces in the
       documented order are returned, and an out-of-range or non-integer value is 422.
 - [x] `GET …/incident-timeline` merges canonical findings and spans by time (finding before span
@@ -234,6 +247,8 @@ Unit / integration (`api/tests/test_traces.py`, Postgres; synthetic traces only)
 `test_an_accepted_import_writes_one_audit_entry`,
 `test_a_malformed_langfuse_observation_is_refused`,
 `test_a_langfuse_trace_id_with_a_slash_is_readable`,
+`test_a_trace_is_read_by_query_parameter_for_any_id`,
+`test_the_trace_query_route_refuses_an_absent_blank_or_nul_id_and_writes_nothing`,
 `test_tied_spans_of_two_traces_sort_by_span_then_trace_id`,
 `test_a_closed_engagement_takes_no_import`,
 `test_a_close_that_lands_while_the_body_arrives_stops_the_import`,

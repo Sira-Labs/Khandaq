@@ -890,6 +890,65 @@ def test_a_langfuse_trace_with_an_uppercase_hex_id_is_read_back(env):
     assert all(e["trace_id"] == upper for e in entries)
 
 
+def _dot_trace(trace_id: str) -> dict:
+    """A Langfuse trace under ``trace_id`` (used for ids a URL path cannot carry)."""
+    trace = langfuse_trace()
+    trace["id"] = trace_id
+    for obs in trace["observations"]:
+        obs["traceId"] = trace_id
+    return trace
+
+
+def test_a_trace_is_read_by_query_parameter_for_any_id(env):
+    """A browser normalises `.` and `..` out of a path (also `%2E%2E`), so an id that is only
+    dots cannot be read through the path route; the query route reads it, and every other id."""
+    client, db = env
+    eng = _engagement(client, db, "query-lookup")
+    other = _engagement(client, db, "query-lookup-other")
+    for dot in (".", ".."):
+        assert _import(client, eng, _dot_trace(dot)).status_code == 201
+    base = f"/api/engagements/{eng}/trace"
+    for dot in (".", ".."):
+        read = client.get(f"{base}?trace_id={dot}", headers=OWNER)
+        assert read.status_code == 200, (dot, read.text)
+        assert read.json()["trace_id"] == dot
+        assert [s["span_id"] for s in read.json()["spans"]] == ["lf-gen-1", "lf-gen-2"]
+    # The same route reads a slash id and a 32-hex id in either case, as the path route does.
+    assert _import(client, eng, _dot_trace("gateway/chat")).status_code == 201
+    slash = client.get(f"{base}?trace_id=gateway%2Fchat", headers=OWNER)
+    assert slash.status_code == 200, slash.text
+    assert slash.json()["trace_id"] == "gateway/chat"
+    assert _import(client, eng, otel_export()).status_code == 201
+    upper = client.get(f"{base}?trace_id={TRACE.upper()}", headers=OWNER)
+    assert upper.status_code == 200, upper.text
+    assert upper.json()["trace_id"] == TRACE
+    assert len(upper.json()["spans"]) == 2
+    # Scoped to the engagement of the path: another engagement has no such trace.
+    assert (
+        client.get(f"/api/engagements/{other}/trace?trace_id=..", headers=OWNER).status_code == 404
+    )
+    # The path route still reads a slash id through its URL-encoded form.
+    path_read = client.get(f"/api/engagements/{eng}/traces/gateway%2Fchat", headers=OWNER)
+    assert path_read.status_code == 200, path_read.text
+
+
+def test_the_trace_query_route_refuses_an_absent_blank_or_nul_id_and_writes_nothing(env):
+    client, db = env
+    eng = _engagement(client, db, "query-validation", viewer=True)
+    assert _import(client, eng, _dot_trace("..")).status_code == 201
+    base = f"/api/engagements/{eng}/trace"
+    assert client.get(base, headers=OWNER).status_code == 422  # trace_id is required
+    for blank in ("", "%20", "%20%20", "%09", "%0a"):
+        refused = client.get(f"{base}?trace_id={blank}", headers=VIEWER)
+        assert refused.status_code == 422, (blank, refused.text)
+    nul = client.get(f"{base}?trace_id=abc%00def", headers=OWNER)
+    assert nul.status_code == 404, nul.text
+    # Any member reads (a viewer too); a non-member is refused; a read is not audited.
+    assert client.get(f"{base}?trace_id=..", headers=VIEWER).status_code == 200
+    assert client.get(f"{base}?trace_id=..", headers=STRANGER).status_code == 403
+    assert _trace_audits(db, eng) == 1
+
+
 def test_tied_spans_of_two_traces_sort_by_span_then_trace_id(env):
     client, db = env
     eng = _engagement(client, db, "ties")
