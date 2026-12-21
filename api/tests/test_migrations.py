@@ -1023,3 +1023,57 @@ def test_0018_creates_the_detection_table_an_upgraded_install_lacks():
     assert "incident_detections" not in set(inspect(eng).get_table_names())
     migrate.upgrade(url=TEST_URL)
     eng.dispose()
+
+
+# --- 0019: API tokens expire (spec 055) ---------------------------------------------------------
+
+
+def test_0019_gives_existing_tokens_an_expiry():
+    """An install at 0018 has api_tokens rows without expires_at (0001's create_all ran before
+    the column existed); 0019 adds it, fills each row with created_at + 90 days, makes it NOT
+    NULL, and the downgrade drops the column again."""
+    from khandaq import migrate
+
+    eng = create_engine(TEST_URL, future=True)
+    with eng.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+    migrate.upgrade(url=TEST_URL)
+    migrate.downgrade(url=TEST_URL, revision="0018_incident_detections")  # a spec 053 install
+    assert "expires_at" not in {c["name"] for c in inspect(eng).get_columns("api_tokens")}
+
+    with eng.begin() as conn:
+        conn.execute(text("INSERT INTO users (id, email) VALUES ('mig_d19u', 'mig019@test')"))
+        conn.execute(
+            text(
+                "INSERT INTO api_tokens (id, user_id, name, hash, created_at) VALUES "
+                "('mig_d19old', 'mig_d19u', 'old', 'h1', now() - interval '120 days'), "
+                "('mig_d19new', 'mig_d19u', 'new', 'h2', now() - interval '10 days')"
+            )
+        )
+
+    migrate.upgrade(url=TEST_URL)
+
+    cols = {c["name"]: c for c in inspect(eng).get_columns("api_tokens")}
+    assert cols["expires_at"]["nullable"] is False
+    # The 90 days are added the way the spec words them (created_at + 90 days, SQL semantics; a
+    # DST change in between makes the absolute difference 90 days ± 1 hour, as it should).
+    with eng.begin() as conn:
+        rows = {
+            row[0]: (row[1], row[2])
+            for row in conn.execute(
+                text(
+                    "SELECT id, (expires_at = created_at + interval '90 days')::int AS matches, "
+                    "(expires_at < now())::int AS past FROM api_tokens WHERE user_id = 'mig_d19u'"
+                )
+            ).all()
+        }
+    assert set(rows) == {"mig_d19old", "mig_d19new"}
+    assert all(matches == 1 for matches, _ in rows.values())  # every row is created_at + 90 days
+    assert rows["mig_d19old"] == (1, 1)  # 120 days old: already expired
+    assert rows["mig_d19new"] == (1, 0)  # 10 days old: 80 days left
+
+    migrate.downgrade(url=TEST_URL, revision="0018_incident_detections")
+    assert "expires_at" not in {c["name"] for c in inspect(eng).get_columns("api_tokens")}
+    migrate.upgrade(url=TEST_URL)
+    eng.dispose()

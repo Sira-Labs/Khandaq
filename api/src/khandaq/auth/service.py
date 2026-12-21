@@ -61,18 +61,30 @@ def revoke_session(session: Session, session_id: str) -> None:
 # --- API tokens -------------------------------------------------------------------------------
 
 
-def create_api_token(session: Session, user: User, *, name: str) -> tuple[ApiToken, str]:
-    """Create a token, returning the row and the one-time plaintext secret."""
+def create_api_token(
+    session: Session, user: User, *, name: str, ttl_days: int
+) -> tuple[ApiToken, str]:
+    """Create a token that expires after ``ttl_days`` (spec 055), returning row and plaintext."""
     plaintext = TOKEN_PREFIX + secrets.token_urlsafe(32)
-    row = ApiToken(user_id=user.id, name=name, hash=hash_token(plaintext))
+    row = ApiToken(
+        user_id=user.id,
+        name=name,
+        hash=hash_token(plaintext),
+        expires_at=_now() + dt.timedelta(days=ttl_days),
+    )
     session.add(row)
     return row, plaintext
 
 
 def verify_api_token(session: Session, plaintext: str) -> tuple[User, str] | None:
-    """Return ``(user, token_id)`` for a valid, unrevoked token, else ``None``."""
+    """Return ``(user, token_id)`` for a valid, unrevoked, unexpired token, else ``None``."""
     row = session.scalar(select(ApiToken).where(ApiToken.hash == hash_token(plaintext)))
     if row is None or row.revoked_at is not None:
+        return None
+    expires = row.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=dt.UTC)
+    if expires <= _now():
         return None
     user = session.get(User, row.user_id)
     if user is None or user.disabled:

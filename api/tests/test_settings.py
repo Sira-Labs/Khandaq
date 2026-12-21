@@ -233,3 +233,15 @@ def test_the_trace_import_cap_has_a_default_and_a_floor(monkeypatch):
     assert Settings().trace_max_imports == 2
     with pytest.raises(ValueError):
         Settings(trace_max_imports=0)
+
+
+def test_the_api_token_ttl_has_a_default_and_bounds(monkeypatch):
+    # Spec 055: every token expires; the default lifetime is bounded to 1..365 days.
+    monkeypatch.delenv("KHANDAQ_API_TOKEN_TTL_DAYS", raising=False)
+    assert Settings().api_token_ttl_days == 90
+    monkeypatch.setenv("KHANDAQ_API_TOKEN_TTL_DAYS", "7")
+    assert Settings().api_token_ttl_days == 7
+    monkeypatch.delenv("KHANDAQ_API_TOKEN_TTL_DAYS", raising=False)
+    for bad in (0, 366, -1):
+        with pytest.raises(ValueError):
+            Settings(api_token_ttl_days=bad)

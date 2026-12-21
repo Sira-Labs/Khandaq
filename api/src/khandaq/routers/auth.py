@@ -41,6 +41,9 @@ SIGNIN_UNAVAILABLE = "/?signin=unavailable"
 
 class TokenCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+    # Lifetime in days (spec 055): 1–365; absent = the deployment default
+    # (KHANDAQ_API_TOKEN_TTL_DAYS).
+    ttl_days: int | None = Field(default=None, ge=1, le=365)
 
 
 def _session_cookie_name(settings: Settings) -> str:
@@ -227,12 +230,19 @@ def create_token(
     body: TokenCreate,
     user: User = Depends(current_user),
     session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> dict:
-    row, plaintext = auth_service.create_api_token(session, user, name=body.name)
+    ttl_days = body.ttl_days if body.ttl_days is not None else settings.api_token_ttl_days
+    row, plaintext = auth_service.create_api_token(session, user, name=body.name, ttl_days=ttl_days)
     session.flush()
     audit.record(session, action="token.create", actor=user, detail={"token_id": row.id})
     session.commit()
-    return {"id": row.id, "name": row.name, "token": plaintext}
+    return {
+        "id": row.id,
+        "name": row.name,
+        "token": plaintext,
+        "expires_at": row.expires_at.isoformat(),
+    }
 
 
 @router.get("/tokens")
@@ -250,6 +260,7 @@ def list_tokens(
             "created_at": t.created_at.isoformat() if t.created_at else None,
             "last_used_at": t.last_used_at.isoformat() if t.last_used_at else None,
             "revoked_at": t.revoked_at.isoformat() if t.revoked_at else None,
+            "expires_at": t.expires_at.isoformat() if t.expires_at else None,
         }
         for t in rows
     ]
