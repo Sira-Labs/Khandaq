@@ -1107,6 +1107,21 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       - CodeRabbit on #130 (1 Minor): `ttl_days` is a `StrictInt` — `"7"`, `7.0` and `true` are
         422 and create no token (pydantic's non-strict int coerced them to 7 or 1); the test
         covers them.
+- [x] S12-2 — spec 056 the token expiry in the console (nightly run of 2026-12-21, UTC): the
+      Tokens page shows each token's `expires_at` (`expires …`, in amber with the time left
+      from 7 days before, `expired …`), and the form takes a lifetime in days that is sent as
+      `ttl_days`. Web only; no API change. Decisions: an empty lifetime sends no `ttl_days`,
+      so the API's default applies and the console shows no number it does not know; the form
+      refuses what the API would refuse (not a whole number from 1 to 365) and a form
+      submitted by Enter sends nothing either; an expired token keeps its Revoke button, because
+      "expired" is judged by the browser's clock and one that runs ahead must not take Revoke
+      from a token the API still accepts (review of #131); a revoked one reads `revoked` and
+      shows no expiry; "expired"
+      is the API's `expires_at` against the browser's clock, at or before now, as the API
+      refuses at the expiry itself; a row without `expires_at` (an older API) shows nothing
+      and stays revocable. Next in sprint 12: SSO/SCIM, multi-node adapter runners,
+      production promotion (no spec yet; SSO/SCIM and promotion need the owner's servers and
+      accounts).
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 

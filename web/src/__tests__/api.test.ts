@@ -257,6 +257,23 @@ describe("api client", () => {
     }
   });
 
+  it("createToken sends a lifetime only when it is given one", async () => {
+    const created = { id: "tok_1", name: "ci", token: "khq_synthetic", expires_at: "2027-03-21T12:00:00Z" };
+    fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
+    fetchMock.mockResolvedValueOnce(json(201, created));
+    fetchMock.mockResolvedValueOnce(json(201, created));
+    const { api } = await import("../api");
+    await api.me();
+
+    // Without one the API applies the deployment's default (spec 055): the key is absent.
+    expect((await api.createToken("ci")).expires_at).toBe("2027-03-21T12:00:00Z");
+    expect(JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string)).toEqual({ name: "ci" });
+    await api.createToken("ci", 30);
+    expect(JSON.parse((fetchMock.mock.calls[2][1] as RequestInit).body as string)).toEqual({ name: "ci", ttl_days: 30 });
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/auth/tokens");
+    expect(sentHeaders(2)["X-Khandaq-CSRF"]).toBe("csrf-123");
+  });
+
   it("listMembers reads the engagement's members", async () => {
     fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
     fetchMock.mockResolvedValueOnce(

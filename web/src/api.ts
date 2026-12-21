@@ -547,6 +547,8 @@ export interface ApiToken {
   created_at: string | null;
   last_used_at: string | null;
   revoked_at: string | null;
+  /** When the token stops working (spec 055). Absent only against an older API. */
+  expires_at?: string | null;
 }
 
 export const api = {
@@ -569,8 +571,13 @@ export const api = {
   /** Organisation admins only (spec 023); a 403 otherwise. */
   getDeployment: () => request<DeploymentStatus>("GET", "/deployment"),
   /** The plaintext token is in this response only; the server keeps its hash. */
-  createToken: (name: string) =>
-    request<{ id: string; name: string; token: string }>("POST", "/auth/tokens", { name }),
+  createToken: (name: string, ttlDays?: number) =>
+    request<{ id: string; name: string; token: string; expires_at?: string | null }>(
+      "POST",
+      "/auth/tokens",
+      // Without a lifetime the API applies the deployment's default (spec 055).
+      ttlDays === undefined ? { name } : { name, ttl_days: ttlDays },
+    ),
   revokeToken: (id: string) => request<void>("DELETE", `/auth/tokens/${id}`),
   version: () => request<{ app: string; schema_revision: string }>("GET", "/version"),
   listEngagements: () => request<Engagement[]>("GET", "/engagements"),
