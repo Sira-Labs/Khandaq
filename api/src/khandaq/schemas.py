@@ -385,3 +385,32 @@ class TimelineOut(BaseModel):
     until: dt.datetime | None = Field(default=None, serialization_alias="to")
     truncated: bool
     entries: list[TimelineEntryOut]
+
+
+class DetectionIn(BaseModel):
+    """A detection to record: one canonical finding linked to one imported span (spec 053)."""
+
+    finding_id: str
+    trace_id: str
+    span_id: str
+    note: str | None = None
+
+
+class DetectionOut(BaseModel):
+    """One recorded detection: the link, the span and finding fields, who and when (spec 053)."""
+
+    detection_id: str
+    engagement_id: str
+    finding_id: str
+    rule_id: str | None
+    title: str | None
+    trace_id: str
+    span_id: str
+    span_name: str
+    span_status: str
+    span_started_at: dt.datetime
+    span_model: str | None
+    note: str | None
+    detected_by: str
+    detected_by_email: str | None
+    detected_at: dt.datetime

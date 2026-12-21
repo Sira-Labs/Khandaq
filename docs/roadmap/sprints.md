@@ -55,7 +55,9 @@ an OpenTelemetry GenAI or Langfuse trace export is imported into an engagement a
 incident timeline beside its findings (spec 049, API), and since spec 050 the console shows the
 traces, a trace's spans and the timeline on the engagement page. Since spec 052 the console also
 imports an export itself — pasted or as a chosen JSON file — for an engagement owner or
-operator, showing the counts the API answered.
+operator, showing the counts the API answered. Since spec 053 an engagement member records a
+finding's **runtime detection**: a canonical finding linked to one span of the imported traces,
+listed per engagement or per finding and removable again (API).
 
 ## R1 — the spine
 
@@ -130,7 +132,7 @@ Exit (**R2 done**): continuous monitoring with regression alerts; coverage acros
 | Sprint | Focus |
 |---|---|
 | 10 | IR/forensics: OTel GenAI / Langfuse trace import → incident timelines (phase 10) |
-| 11 | Findings → detections; full framework/Navigator exports (✅ spec 051: framework-filtered reports and the framework coverage export, JSON and CSV; findings → detections open) |
+| 11 | Findings → detections; full framework/Navigator exports (✅ spec 051: framework-filtered reports and the framework coverage export, JSON and CSV; ✅ spec 053: findings → detections — a finding linked to an imported span, API) |
 | 12 | SSO/SCIM, API-token hardening, multi-node adapter runners, production promotion |
 
 ### Sprint 10 — forensics (phase 10)

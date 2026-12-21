@@ -852,3 +852,174 @@ def test_0017_creates_the_trace_tables_an_upgraded_install_lacks():
     with pytest.raises(RuntimeError, match="import records"):
         migrate.downgrade(url=TEST_URL, revision="0016_guardrail_alert")
     eng.dispose()
+
+
+# --- 0018: incident detections (spec 053) -------------------------------------------------------
+
+
+def test_0018_creates_the_detection_table_an_upgraded_install_lacks():
+    """An install at 0017 has no incident_detections table (0001's create_all ran before the
+    model existed); 0018 must build it with its keys, checks and the refusal to downgrade."""
+    from sqlalchemy.exc import IntegrityError
+
+    from khandaq import migrate
+
+    eng = create_engine(TEST_URL, future=True)
+    with eng.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+    migrate.upgrade(url=TEST_URL)
+    migrate.downgrade(url=TEST_URL, revision="0017_incident_traces")  # a spec 049 install
+    assert "incident_detections" not in set(inspect(eng).get_table_names())
+
+    migrate.upgrade(url=TEST_URL)
+
+    inspector = inspect(eng)
+    cols = {c["name"]: c for c in inspector.get_columns("incident_detections")}
+    assert set(cols) == {
+        "id",
+        "engagement_id",
+        "finding_id",
+        "trace_id",
+        "span_id",
+        "note",
+        "detected_by",
+        "created_at",
+    }
+    assert {name for name, column in cols.items() if column["nullable"]} == {"note"}
+    unique = {
+        tuple(u["column_names"]) for u in inspector.get_unique_constraints("incident_detections")
+    }
+    assert ("engagement_id", "finding_id", "trace_id", "span_id") in unique
+    checks = {c["name"] for c in inspector.get_check_constraints("incident_detections")}
+    assert "ck_incident_detections_note" in checks
+    fks = {fk["name"] for fk in inspector.get_foreign_keys("incident_detections")}
+    assert {"fk_incident_detections_finding", "fk_incident_detections_span"} <= fks
+
+    with eng.begin() as conn:
+        conn.execute(text("INSERT INTO users (id, email) VALUES ('mig_d18u', 'mig018@test')"))
+        conn.execute(
+            text(
+                "INSERT INTO engagements (id, name, owner_user_id) "
+                "VALUES ('mig_d18e', 'mig18', 'mig_d18u')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO engagements (id, name, owner_user_id) "
+                "VALUES ('mig_d18x', 'mig18x', 'mig_d18u')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO runs (id, engagement_id, adapter, state) "
+                "VALUES ('mig_d18r', 'mig_d18e', 'echo', 'succeeded')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO runs (id, engagement_id, adapter, state) "
+                "VALUES ('mig_d18rx', 'mig_d18x', 'echo', 'succeeded')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO findings (id, engagement_id, run_id, fingerprint, severity, body) "
+                "VALUES ('mig_d18f', 'mig_d18e', 'mig_d18r', 'sha256:a', 'high', '{}')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO findings (id, engagement_id, run_id, fingerprint, severity, body) "
+                "VALUES ('mig_d18fx', 'mig_d18x', 'mig_d18rx', 'sha256:b', 'high', '{}')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO trace_imports (id, engagement_id, source, payload_sha256, "
+                "payload_bytes, spans_total, spans_kept, spans_stored, spans_duplicate, "
+                "spans_skipped, traces, imported_by) VALUES ('mig_d18i', 'mig_d18e', 'otel-genai', "
+                "'sha256:0', 1, 1, 1, 1, 0, 0, 1, 'mig_d18u')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO trace_imports (id, engagement_id, source, payload_sha256, "
+                "payload_bytes, spans_total, spans_kept, spans_stored, spans_duplicate, "
+                "spans_skipped, traces, imported_by) VALUES ('mig_d18ix', 'mig_d18x', "
+                "'otel-genai', 'sha256:0', 1, 1, 1, 1, 0, 0, 1, 'mig_d18u')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO incident_spans (id, engagement_id, import_id, trace_id, span_id, "
+                "name, status, started_at, ended_at, content_sha256) VALUES ('mig_d18s', "
+                "'mig_d18e', 'mig_d18i', 't', 's', 'chat', 'ok', now(), now(), 'sha256:0')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO incident_spans (id, engagement_id, import_id, trace_id, span_id, "
+                "name, status, started_at, ended_at, content_sha256) VALUES ('mig_d18sx', "
+                "'mig_d18x', 'mig_d18ix', 't', 's', 'chat', 'ok', now(), now(), 'sha256:0')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO incident_detections (id, engagement_id, finding_id, trace_id, "
+                "span_id, detected_by) VALUES ('mig_d18d', 'mig_d18e', 'mig_d18f', 't', 's', "
+                "'mig_d18u')"
+            )
+        )
+
+    # A recorded detection is history the downgrade must not drop.
+    with pytest.raises(RuntimeError, match="recorded detections"):
+        migrate.downgrade(url=TEST_URL, revision="0017_incident_traces")
+
+    # The schema refuses a link twice, a link across engagements, and a blank or over-long note.
+    def insert(conn, det_id: str, engagement: str, finding: str, trace: str, span: str, note=None):
+        conn.execute(
+            text(
+                "INSERT INTO incident_detections (id, engagement_id, finding_id, trace_id, "
+                "span_id, detected_by, note) VALUES (:det, :e, :f, :t, :s, 'mig_d18u', :note)"
+            ),
+            {
+                "det": det_id,
+                "e": engagement,
+                "f": finding,
+                "t": trace,
+                "s": span,
+                "note": note,
+            },
+        )
+
+    with pytest.raises(IntegrityError), eng.begin() as conn:
+        insert(conn, "mig_d18dup", "mig_d18e", "mig_d18f", "t", "s")
+    with pytest.raises(IntegrityError), eng.begin() as conn:
+        insert(conn, "mig_d18crossf", "mig_d18e", "mig_d18fx", "t", "s")
+    with pytest.raises(IntegrityError), eng.begin() as conn:
+        insert(conn, "mig_d18crosss", "mig_d18e", "mig_d18f", "t", "sx")
+
+    # Two more spans of the engagement for the note checks (one link per finding and span).
+    with eng.begin() as conn:
+        for suffix in ("2", "3"):
+            conn.execute(
+                text(
+                    "INSERT INTO incident_spans (id, engagement_id, import_id, trace_id, span_id, "
+                    "name, status, started_at, ended_at, content_sha256) VALUES (:sid, "
+                    "'mig_d18e', 'mig_d18i', 't', :span, 'chat', 'ok', now(), now(), 'sha256:0')"
+                ),
+                {"sid": "mig_d18s" + suffix, "span": "s" + suffix},
+            )
+    with pytest.raises(IntegrityError), eng.begin() as conn:
+        insert(conn, "mig_d18blank", "mig_d18e", "mig_d18f", "t", "s2", "   ")
+    with pytest.raises(IntegrityError), eng.begin() as conn:
+        insert(conn, "mig_d18long", "mig_d18e", "mig_d18f", "t", "s3", "x" * 2001)
+
+    # Once the detections are gone the downgrade drops the table.
+    with eng.begin() as conn:
+        conn.execute(text("DELETE FROM incident_detections"))
+    migrate.downgrade(url=TEST_URL, revision="0017_incident_traces")
+    assert "incident_detections" not in set(inspect(eng).get_table_names())
+    migrate.upgrade(url=TEST_URL)
+    eng.dispose()

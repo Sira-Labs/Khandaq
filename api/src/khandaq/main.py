@@ -22,6 +22,7 @@ from .routers import (
     campaigns,
     credentials,
     deployment,
+    detections,
     engagements,
     evidence,
     ledger,
@@ -77,6 +78,7 @@ def create_app() -> FastAPI:
     app.include_router(alerts.router)
     app.include_router(adapters.router)
     app.include_router(traces.router)
+    app.include_router(detections.router)
 
     log.info("khandaq-api %s starting (env=%s, role=%s)", __version__, settings.env, settings.role)
     return app
