@@ -158,10 +158,11 @@ async def import_traces(
 
 @router.get("/{engagement_id}/traces", response_model=list[TraceSummaryOut])
 def list_traces(
+    limit: int = Query(default=200, ge=1, le=500),
     access: EngagementAccess = Depends(require_engagement_role()),
 ) -> list[TraceSummaryOut]:
-    """The imported traces of the engagement, newest last span first."""
-    summaries = traces.trace_summaries(access.session, access.engagement.id)
+    """The imported traces of the engagement, newest last span first, at most ``limit``."""
+    summaries = traces.trace_summaries(access.session, access.engagement.id, limit=limit)
     return [TraceSummaryOut.model_validate(summary) for summary in summaries]
 
 

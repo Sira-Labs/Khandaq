@@ -889,9 +889,16 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       in `test_migrations.py`, revision and table list in `test_schema.py`. Open follow-up
       (TASKS): a `limit` on `GET …/traces` needs a spec change. Next: the console view (spec
       050), then the remaining "not done" follow-ups of spec 045/047 and sprint 11.
-- [ ] S10-1 follow-up — **a `limit` for `GET /api/engagements/{id}/traces`** (from the Hermes
-      review of #119): the route lists every trace of the engagement with no pagination; spec
-      049 has to name the query parameter (1..500, default 200), then the route and its test.
+- [x] S10-1 follow-up — **a `limit` for `GET /api/engagements/{id}/traces`** (from the Hermes
+      review of #119; nightly run of 2026-12-21, UTC): `limit` (1..500, default 200; an
+      out-of-range or non-integer value is 422) returns the first traces of the documented order
+      (newest `last_ended_at` first, tied `trace_id` descending). The response keeps its shape (a
+      list of `TraceSummaryOut`, no truncation flag) and the grouping stays in the database — no
+      span row is loaded to count it; the first `limit` summaries are kept after the sort. Spec
+      049 names the parameter and rule 12. Tests:
+      `test_the_traces_route_takes_a_limit_and_refuses_an_out_of_range_one` (three traces,
+      `limit=1`/`2`/`500`, five bad values). Local: 47 tests in `test_traces.py` against
+      PostgreSQL 16 pass. No console change (the console reads the default).
 - [x] S10-2 — spec 050 the traces and the incident timeline in the console (nightly run of
       2026-12-20, UTC): `TracesPanel` on the engagement page, after the guardrail panel and for
       every engagement. **Traces**: the trace list in the API's order (trace id, span count, first
