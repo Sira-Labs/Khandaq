@@ -538,3 +538,43 @@ class IncidentSpan(Base):
         ),
         Index("ix_incident_spans_engagement_started", "engagement_id", "started_at"),
     )
+
+
+class IncidentDetection(Base):
+    """A recorded detection (spec 053): one canonical finding linked to one span of the
+    engagement's imported traces by a member. An analyst's record, never prompt text."""
+
+    __tablename__ = "incident_detections"
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=lambda: new_id("det"))
+    engagement_id: Mapped[str] = mapped_column(ForeignKey("engagements.id"), nullable=False)
+    finding_id: Mapped[str] = mapped_column(Text, nullable=False)
+    trace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    span_id: Mapped[str] = mapped_column(Text, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)
+    detected_by: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[dt.datetime] = _created_at()
+    __table_args__ = (
+        # Both ends live in the same engagement as the detection (composite keys of 0003/0017).
+        ForeignKeyConstraint(
+            ["engagement_id", "finding_id"],
+            ["findings.engagement_id", "findings.id"],
+            name="fk_incident_detections_finding",
+        ),
+        ForeignKeyConstraint(
+            ["engagement_id", "trace_id", "span_id"],
+            ["incident_spans.engagement_id", "incident_spans.trace_id", "incident_spans.span_id"],
+            name="fk_incident_detections_span",
+        ),
+        UniqueConstraint(
+            "engagement_id",
+            "finding_id",
+            "trace_id",
+            "span_id",
+            name="uq_incident_detections_link",
+        ),
+        CheckConstraint(
+            "note IS NULL OR (char_length(note) BETWEEN 1 AND 2000 AND btrim(note) <> '')",
+            name="ck_incident_detections_note",
+        ),
+        Index("ix_incident_detections_engagement_created", "engagement_id", "created_at"),
+    )

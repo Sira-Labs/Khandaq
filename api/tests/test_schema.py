@@ -36,6 +36,7 @@ EXPECTED_TABLES = {
     "audit_log",
     "trace_imports",
     "incident_spans",
+    "incident_detections",
     "alembic_version",
 }
 
@@ -78,7 +79,7 @@ def test_version_reports_revision(engine) -> None:
     from khandaq.db import schema_revision
     from khandaq.settings import Settings
 
-    assert schema_revision(Settings(database_url=TEST_URL)) == "0017_incident_traces"
+    assert schema_revision(Settings(database_url=TEST_URL)) == "0018_incident_detections"
 
 
 def test_audit_log_is_append_only(engine) -> None:

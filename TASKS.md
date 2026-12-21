@@ -1039,6 +1039,30 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       833 passed, 5 skipped, the 2 `test_db_roles` password-auth tests failed as they do without
       password auth. Open: findings → detections, the other Sprint 11 story (needs the trace
       tables of spec 049, open PR #119).
+- [x] S11-2 — spec 053 findings → detections (nightly run of 2026-12-21, UTC): a member with the
+      `owner` or `operator` role records a **detection** — a canonical finding linked to one span
+      of the engagement's imported traces (`POST …/detections` `{finding_id, trace_id, span_id,
+      note?}`, 201 with the detection, the finding's `rule_id` and `title` and the span's name,
+      status, start time and model, who recorded it and when). New table `incident_detections`
+      (migration `0018_incident_detections`): both ends are composite foreign keys over the
+      engagement (`(engagement_id, finding_id)` → `findings`, `(engagement_id, trace_id,
+      span_id)` → `incident_spans`), the link is unique per finding and span, the note is 1..2000
+      characters and never blank (`ck_incident_detections_note`), and the downgrade refuses while
+      a detection is stored. `GET …/detections?finding_id=&limit=` lists newest recorded first
+      (limit 1..500, default 200; a blank or NUL filter is 422, an unknown one an empty list);
+      `DELETE …/detections/{id}` removes a wrong link (204). Behaviour: a non-canonical finding is
+      422 naming its canonical finding; a 32-hex `trace_id` matches case-insensitively and the
+      stored id is recorded (a Langfuse id is compared as given); blank or NUL ids, a NUL or an
+      over-long note are 422; the note is trimmed and blank becomes `null`; a second link of the
+      same pair is 409; a closed engagement refuses recording and removal (409, checked under the
+      lock closing takes) and stays readable; `owner`/`operator` write, every member reads, a
+      stranger is 403; `detection.recorded` and `detection.removed` carry only the four ids and
+      never the note. No change to the trace routes, the timeline, the report, the ledger or the
+      console (a detections view in the console is a follow-up). Tests: `api/tests/test_detections.py`
+      (30 cases), `test_migrations.py::test_0018_creates_the_detection_table_an_upgraded_install_lacks`,
+      the revision moved in `test_schema.py`; the whole api suite against PostgreSQL 16 locally:
+      915 passed, 5 skipped, the 2 `test_db_roles` password-auth tests failed as they do without
+      password auth.
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 
