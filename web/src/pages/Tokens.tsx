@@ -152,16 +152,16 @@ export function Tokens() {
                 {t.revoked_at ? (
                   <span className="text-xs text-[var(--muted)]">revoked</span>
                 ) : (
-                  // An expired token can no longer act: there is nothing left to revoke.
-                  expiry.state !== "expired" && (
-                    <button
-                      className="text-xs text-red-300 disabled:opacity-40"
-                      disabled={revoke.isPending}
-                      onClick={() => revoke.mutate(t.id)}
-                    >
-                      Revoke
-                    </button>
-                  )
+                  // Also on a token that reads expired: "expired" is judged by this browser's
+                  // clock, and one that runs ahead must not take Revoke from a token the API
+                  // still accepts (PR #131 review).
+                  <button
+                    className="text-xs text-red-300 disabled:opacity-40"
+                    disabled={revoke.isPending}
+                    onClick={() => revoke.mutate(t.id)}
+                  >
+                    Revoke
+                  </button>
                 )}
               </li>
             );

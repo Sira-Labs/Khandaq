@@ -1113,8 +1113,10 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       `ttl_days`. Web only; no API change. Decisions: an empty lifetime sends no `ttl_days`,
       so the API's default applies and the console shows no number it does not know; the form
       refuses what the API would refuse (not a whole number from 1 to 365) and a form
-      submitted by Enter sends nothing either; an expired token has no Revoke button, because
-      it can no longer act, and a revoked one reads `revoked` and shows no expiry; "expired"
+      submitted by Enter sends nothing either; an expired token keeps its Revoke button, because
+      "expired" is judged by the browser's clock and one that runs ahead must not take Revoke
+      from a token the API still accepts (review of #131); a revoked one reads `revoked` and
+      shows no expiry; "expired"
       is the API's `expires_at` against the browser's clock, at or before now, as the API
       refuses at the expiry itself; a row without `expires_at` (an older API) shows nothing
       and stays revocable. Next in sprint 12: SSO/SCIM, multi-node adapter runners,

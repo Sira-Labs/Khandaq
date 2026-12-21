@@ -29,8 +29,8 @@ token that lives a day.
 - **Tokens page, list.** Each row shows, after created/last used:
   - `expires <local time>` for a token still valid;
   - the same in amber with `(in N days)` / `(in less than a day)` when at most 7 days remain;
-  - `expired <local time>` for a token whose `expires_at` is at or before now. Such a row has no
-    Revoke button: it can no longer act.
+  - `expired <local time>` for a token whose `expires_at` is at or before now. Such a row keeps
+    its Revoke button (rule 4).
   - A revoked token reads `revoked` as before and shows no expiry.
   - Nothing about the expiry when the API sent none.
 - **Tokens page, form.** A field "lifetime in days" next to the name, empty by default.
@@ -50,14 +50,16 @@ token that lives a day.
 3. **The form refuses what the API would refuse.** `0`, `366`, `1.5`, `7d` and text are not
    sent; the API's own 422 is still shown if it answers one.
 4. **Expired is not revoked.** The two read differently; a revoked token stays `revoked` even
-   after its expiry has passed.
+   after its expiry has passed. Every token without `revoked_at` can be revoked, whatever its
+   expiry: "expired" is judged by the browser's clock, and a clock that runs ahead must not take
+   Revoke from a token the API still accepts.
 5. **Invariant.** The page shows no token value except the one of the token just created, once
    (spec 019). The expiry adds no secret.
 
 ## Acceptance criteria
 
 - [x] A valid token's row shows its expiry; one within 7 days shows how long is left.
-- [x] An expired token reads `expired …` and has no Revoke button; a revoked one reads `revoked`.
+- [x] An expired token reads `expired …` and can still be revoked; a revoked one reads `revoked`.
 - [x] A row without `expires_at` shows no expiry and keeps its Revoke button.
 - [x] With the lifetime empty the request carries no `ttl_days`; with `30` it carries 30.
 - [x] `0`, `366`, `1.5` and text disable Create, show the hint and send nothing.
@@ -67,8 +69,8 @@ token that lives a day.
 
 Unit (`web/src/__tests__/tokens.test.tsx`): `tells a valid, a soon-expiring and an expired
 token apart` (`tokenExpiry`), `reads a lifetime or refuses it` (`parseLifetime`), `lists tokens,
-shows a new one once, and revokes` (extended: the expiry of each row, no Revoke on the expired
-one, the default request, `Valid until`), `sends the lifetime it is given and refuses what the
+shows a new one once, and revokes` (extended: the expiry of each row, Revoke on the expired one,
+the default request, `Valid until`), `sends the lifetime it is given and refuses what the
 API would refuse`, `shows a refusal`.
 Unit (`web/src/__tests__/api.test.ts`): `createToken sends a lifetime only when it is given one`.
 Security: the page test asserts the list holds no token value.

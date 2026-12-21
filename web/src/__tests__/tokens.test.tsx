@@ -99,9 +99,10 @@ describe("API tokens page (spec 019)", () => {
     expect(within(row("old")).queryByTestId("token-expiry")).toBeNull();
     // Within the notice period: how long is left.
     expect(within(row("nightly")).getByTestId("token-expiry")).toHaveTextContent("(in 3 days)");
-    // Expired: said so, and nothing left to revoke.
+    // Expired: said so. It keeps Revoke: a browser clock that runs ahead calls a token
+    // expired that the API still accepts.
     expect(within(row("forgotten")).getByTestId("token-expiry")).toHaveTextContent(/^expired /);
-    expect(within(row("forgotten")).queryByRole("button", { name: "Revoke" })).toBeNull();
+    expect(within(row("forgotten")).getByRole("button", { name: "Revoke" })).toBeInTheDocument();
     // An API without expiry: nothing shown, still revocable.
     expect(within(row("from an older API")).queryByTestId("token-expiry")).toBeNull();
     expect(within(row("from an older API")).getByRole("button", { name: "Revoke" })).toBeInTheDocument();
@@ -116,8 +117,8 @@ describe("API tokens page (spec 019)", () => {
     expect(api.createToken).toHaveBeenCalledWith("smoke", undefined);
     expect(screen.getByRole("status")).toHaveTextContent(`Valid until ${new Date(until).toLocaleString()}.`);
 
-    fireEvent.click(within(row("ci")).getByRole("button", { name: "Revoke" }));
-    await waitFor(() => expect(api.revokeToken).toHaveBeenCalledWith("tok_1"));
+    fireEvent.click(within(row("forgotten")).getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(api.revokeToken).toHaveBeenCalledWith("tok_4"));
   });
 
   it("sends the lifetime it is given and refuses what the API would refuse", async () => {
