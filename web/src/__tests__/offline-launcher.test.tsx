@@ -26,6 +26,9 @@ vi.mock("../api", async (orig) => {
       listRuns: vi.fn(async () => []),
       // The engagement page also shows the imported traces and the timeline (spec 050).
       listTraces: vi.fn(async () => []),
+      // …and the detections beside them (spec 054).
+      listDetections: vi.fn(async () => []),
+      listFindings: vi.fn(async () => []),
       incidentTimeline: vi.fn(async () => ({
         engagement_id: "eng_1",
         from: null,

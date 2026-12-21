@@ -422,6 +422,33 @@ export interface IncidentTimeline {
   entries: TimelineEntry[];
 }
 
+/** One recorded detection: a canonical finding linked to an imported span (spec 053). */
+export interface Detection {
+  detection_id: string;
+  engagement_id: string;
+  finding_id: string;
+  rule_id: string | null;
+  title: string | null;
+  trace_id: string;
+  span_id: string;
+  span_name: string;
+  span_status: string;
+  span_started_at: string;
+  span_model: string | null;
+  note: string | null;
+  detected_by: string;
+  detected_by_email: string | null;
+  detected_at: string;
+}
+
+/** A detection to record: the canonical finding, the span's two ids and an optional note. */
+export interface DetectionIn {
+  finding_id: string;
+  trace_id: string;
+  span_id: string;
+  note?: string;
+}
+
 /** The timeline's query parameters; each is sent only when given (spec 049, 050). */
 export interface TimelineQuery {
   from?: string;
@@ -589,6 +616,18 @@ export const api = {
    *  dot-only id (which a browser normalises out of a path) arrives as given and a slash id works. */
   getTrace: (id: string, traceId: string) =>
     request<Trace>("GET", `/engagements/${id}/trace?trace_id=${encodeURIComponent(traceId)}`),
+  /** Any member (spec 053): the engagement's recorded detections, newest first. */
+  listDetections: (id: string, findingId?: string) =>
+    request<Detection[]>(
+      "GET",
+      `/engagements/${id}/detections${findingId ? `?finding_id=${encodeURIComponent(findingId)}` : ""}`,
+    ),
+  /** Owner or operator (spec 053): link a canonical finding to one of the imported spans. */
+  recordDetection: (id: string, body: DetectionIn) =>
+    request<Detection>("POST", `/engagements/${id}/detections`, body),
+  /** Owner or operator (spec 053): remove a link (204). The id is URL-encoded in the path. */
+  removeDetection: (id: string, detectionId: string) =>
+    request<void>("DELETE", `/engagements/${id}/detections/${encodeURIComponent(detectionId)}`),
   /** Read-only (spec 049): findings and imported spans in time order, with an optional range. */
   incidentTimeline: (id: string, opts: TimelineQuery = {}) => {
     const q = new URLSearchParams();

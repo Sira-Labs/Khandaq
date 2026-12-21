@@ -1063,6 +1063,18 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       the revision moved in `test_schema.py`; the whole api suite against PostgreSQL 16 locally:
       915 passed, 5 skipped, the 2 `test_db_roles` password-auth tests failed as they do without
       password auth.
+- [x] S11-3 — spec 054 the detections in the console (nightly run of 2026-12-21, UTC):
+      `DetectionsPanel` on the engagement page beside the traces (read-only list in the API's
+      order with finding rule id/title, span name/status/start/model, note, recorder and time; a
+      finding filter that reads `GET …/detections?finding_id=`; a record form for an owner or
+      operator on an open engagement — finding, trace, the trace's spans from `GET …/trace`,
+      optional note — posting `{finding_id, trace_id, span_id, note}` and showing the API's
+      answer or refusal; Remove per row with a DELETE; the role helper moved to
+      `web/src/roles.ts` and re-exported as `mayImport`), and the finding drawer on the Findings
+      page lists that finding's detections read-only. Web-only: no API, schema or ledger change.
+      Tests: `detections.test.tsx` (11 cases), `api.test.ts` (the three detection routes),
+      `engagement.test.tsx` (the filter resets with the engagement); `pnpm lint`, `pnpm build`
+      and `pnpm test` (18 files, 151 tests) green.
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 

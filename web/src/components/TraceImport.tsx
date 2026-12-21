@@ -1,22 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
-import { ApiError, api, type Me, type Member } from "../api";
+import { ApiError, api } from "../api";
+import { mayWrite } from "../roles";
 
 // The trace import form in the console (spec 052): an engagement owner or operator hands an
 // OpenTelemetry GenAI or Langfuse export to the import route of spec 049 — pasted or as a chosen
 // JSON file. The export is the request's body and the API decides everything: the source, the
 // counts, the refusals. The console parses nothing and keeps nothing.
 
-/** Whether the signed-in user may import, mirroring the API's effective role (`deps.effective_role`):
- * an org admin is an owner of every engagement, an org read_only user is capped to viewer, and
- * otherwise the engagement's member row names the role — `owner` or `operator` may import. */
-export function mayImport(me: Me, members: Member[] | undefined): boolean {
-  if (me.org_role === "admin") return true;
-  if (me.org_role === "read_only") return false;
-  const member = (members ?? []).find((m) => m.user_id === me.id);
-  return member?.role === "owner" || member?.role === "operator";
-}
+/** Whether the signed-in user may import: the engagement's owner or operator (the shared role
+ * helper of `roles.ts`, mirroring the API's effective role `deps.effective_role`). */
+export const mayImport = mayWrite;
 
 function refusal(error: unknown): string {
   if (error instanceof ApiError) return `Import refused (${error.status}): ${error.message}`;

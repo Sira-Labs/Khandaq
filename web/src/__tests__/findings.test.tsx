@@ -36,7 +36,7 @@ vi.mock("../api", async (orig) => {
   const actual = await orig<typeof import("../api")>();
   return {
     ...actual,
-    api: { ...actual.api, listFindings: vi.fn(async () => FINDINGS) },
+    api: { ...actual.api, listFindings: vi.fn(async () => FINDINGS), listDetections: vi.fn(async () => []) },
   };
 });
 
