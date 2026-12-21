@@ -927,11 +927,18 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       Langfuse export and show the counts of `TraceImportOut` (spans kept/stored/duplicate/skipped,
       traces), with the 413 and 422 messages; owner/operator only (spec 049). Needs its own spec
       (a write control; the export body is the request's body, not a JSON field).
-- [ ] S10-2 follow-up — **a browser-safe lookup for dot-only trace ids** (from CodeRabbit on #121):
-      the Langfuse import accepts `.` and `..` as trace ids, but the read route takes the id as a
-      path parameter and a browser normalises a dot segment out of the path (`%2E%2E` too), so
-      `View spans` cannot read such a trace. Needs a query-parameter read route in spec 049 (and
-      its test), then `api.getTrace` to use it; the slash id keeps working as before.
+- [x] S10-2 follow-up — **a browser-safe lookup for dot-only trace ids** (from CodeRabbit on #121;
+      nightly run of 2026-12-21, UTC): the path route stays as it was, and a second read route
+      `GET /api/engagements/{id}/trace?trace_id=…` takes the id in the query string, which a
+      browser does not normalise (`.` and `..` arrive as given; a slash id reads there too). The
+      lookup is shared with the path route (`routers/traces._read_trace`): scoped to the
+      engagement, 32-hex in either case, answer with the stored id, 404 when absent or on a NUL,
+      422 on an absent or blank `trace_id`. Any member reads; a read audits nothing. The console's
+      `api.getTrace` now reads through the query route for every id. Spec 049 updated (route,
+      rule 10, acceptance, test cases); 2 new DB tests (`test_a_trace_is_read_by_query_parameter_
+      for_any_id`, `test_the_trace_query_route_refuses_an_absent_blank_or_nul_id_and_writes_
+      nothing`), 48 api trace tests green against Postgres 16 locally; `api.test.ts` updated
+      (query encoding of a slash id and of `..`). No schema change, no new spec.
 
 ### Dependency maintenance (nightly runs, ADR-0018)
 
