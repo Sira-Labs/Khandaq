@@ -546,9 +546,10 @@ export const api = {
     request<GuardrailHistory>("GET", `/engagements/${id}/targets/${targetId}/guardrail`),
   /** Read-only (spec 049): the imported traces of an engagement, newest last span first. */
   listTraces: (id: string) => request<TraceSummary[]>("GET", `/engagements/${id}/traces`),
-  /** Read-only (spec 049): one trace's spans in time order. A Langfuse id may hold a slash. */
+  /** Read-only (spec 049): one trace's spans in time order. The id is a query parameter, so a
+   *  dot-only id (which a browser normalises out of a path) arrives as given and a slash id works. */
   getTrace: (id: string, traceId: string) =>
-    request<Trace>("GET", `/engagements/${id}/traces/${encodeURIComponent(traceId)}`),
+    request<Trace>("GET", `/engagements/${id}/trace?trace_id=${encodeURIComponent(traceId)}`),
   /** Read-only (spec 049): findings and imported spans in time order, with an optional range. */
   incidentTimeline: (id: string, opts: TimelineQuery = {}) => {
     const q = new URLSearchParams();

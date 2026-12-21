@@ -133,7 +133,7 @@ describe("api client", () => {
     await api.incidentTimeline("eng_1", { from: "2026-12-19T10:00:00Z", traceId: "a/b", limit: 5 });
 
     expect(fetchMock.mock.calls[1][0]).toBe("/api/engagements/eng_1/traces");
-    expect(fetchMock.mock.calls[2][0]).toBe("/api/engagements/eng_1/traces/t1");
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/engagements/eng_1/trace?trace_id=t1");
     expect(fetchMock.mock.calls[3][0]).toBe("/api/engagements/eng_1/incident-timeline");
     expect(fetchMock.mock.calls[4][0]).toBe(
       "/api/engagements/eng_1/incident-timeline?from=2026-12-19T10%3A00%3A00Z&trace_id=a%2Fb&limit=5",
@@ -144,13 +144,17 @@ describe("api client", () => {
     }
   });
 
-  it("getTrace URL-encodes a trace id holding a slash", async () => {
+  it("getTrace URL-encodes the id in the query, holding a slash or only dots", async () => {
     fetchMock.mockResolvedValueOnce(json(200, SESSION_ME));
     fetchMock.mockResolvedValueOnce(json(200, { trace_id: "gateway/chat", spans: [] }));
+    fetchMock.mockResolvedValueOnce(json(200, { trace_id: "..", spans: [] }));
     const { api } = await import("../api");
     await api.me();
     await api.getTrace("eng_1", "gateway/chat");
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/engagements/eng_1/traces/gateway%2Fchat");
+    await api.getTrace("eng_1", "..");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/engagements/eng_1/trace?trace_id=gateway%2Fchat");
+    // A dot-only id in the query string reaches the API as given (a path segment would not).
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/engagements/eng_1/trace?trace_id=..");
   });
 
   it("builds a login URL that only returns to a same-origin path", async () => {
