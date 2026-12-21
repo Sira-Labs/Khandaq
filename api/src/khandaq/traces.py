@@ -608,9 +608,11 @@ def _entry(row: IncidentSpan) -> SpanEntry:
     )
 
 
-def trace_summaries(session: Session, engagement_id: str) -> list[TraceSummary]:
+def trace_summaries(
+    session: Session, engagement_id: str, *, limit: int | None = None
+) -> list[TraceSummary]:
     """The engagement's traces, newest ``last_ended_at`` first, grouped in the database: no
-    span row is loaded to count it (spec 049)."""
+    span row is loaded to count it (spec 049). ``limit`` keeps the first traces of that order."""
     rows = session.execute(
         select(
             IncidentSpan.trace_id,
@@ -639,7 +641,7 @@ def trace_summaries(session: Session, engagement_id: str) -> list[TraceSummary]:
         for row in rows
     ]
     summaries.sort(key=lambda s: (s.last_ended_at, s.trace_id), reverse=True)
-    return summaries
+    return summaries[:limit] if limit is not None else summaries
 
 
 def _trace_id_filter(trace_id: str):

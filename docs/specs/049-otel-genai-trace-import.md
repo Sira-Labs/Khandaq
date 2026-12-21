@@ -67,7 +67,8 @@ into Khandaq.
   newest `last_ended_at` first: `TraceSummaryOut` per trace:
   `{trace_id, spans, first_started_at, last_ended_at, models (sorted distinct non-null),
   error_spans, input_tokens, output_tokens}` (the two token sums are `null` when no span of the
-  trace has a token count).
+  trace has a token count). `limit` (integer, 1..500, default 200) returns the first `limit`
+  traces of that order; an out-of-range or non-integer value is **422**.
 - **`GET /api/engagements/{engagement_id}/traces/{trace_id}`** — any member. `trace_id` is a path
   parameter, so a Langfuse id holding a slash (`gateway/chat`) is read through its URL-encoded
   form rather than cut at the slash. A 32-hex `trace_id` is read case-insensitively (OTel stores
@@ -167,6 +168,12 @@ into Khandaq.
 11. **The API session is pinned to UTC.** Every API connection runs with `timezone=UTC`, so a
     `timestamptz` value is read in UTC whatever the database or role default is. An `options`
     value in `KHANDAQ_DATABASE_URL` is kept; the time zone flag is appended to it.
+12. **A trace list is bounded.** `GET …/traces` takes `limit` (1..500, default 200); an
+    out-of-range or non-integer value is **422**. The first `limit` traces of the documented order
+    (newest `last_ended_at` first, tied `trace_id` descending) are returned, and the response keeps
+    its shape (a list of `TraceSummaryOut`): a caller reads no truncation flag. The grouping stays
+    in the database — no span row is loaded to count it — and only the first `limit` summaries are
+    kept after the sort.
 
 ## Acceptance criteria
 
@@ -186,6 +193,8 @@ into Khandaq.
 - [x] `GET …/traces` lists each trace with its span count, first/last time, models, error spans
       and token sums, newest first; `GET …/traces/{trace_id}` returns one trace's spans in time
       order and 404s for a trace of another engagement.
+- [x] `GET …/traces` takes `limit` (1..500, default 200): the first `limit` traces in the
+      documented order are returned, and an out-of-range or non-integer value is 422.
 - [x] `GET …/incident-timeline` merges canonical findings and spans by time (finding before span
       at the same instant) with the documented fields; `from`/`to` filter inclusively, a reversed
       range is 422, `trace_id` narrows to that trace's spans, `limit` truncates and sets
@@ -217,6 +226,7 @@ Unit / integration (`api/tests/test_traces.py`, Postgres; synthetic traces only)
 `test_an_import_above_the_size_limit_is_refused`,
 `test_no_prompt_text_is_stored_returned_or_audited`,
 `test_the_traces_route_lists_traces_newest_first`,
+`test_the_traces_route_takes_a_limit_and_refuses_an_out_of_range_one`,
 `test_one_trace_is_read_in_time_order_and_not_across_engagements`,
 `test_the_incident_timeline_merges_findings_and_spans_by_time`,
 `test_the_timeline_filters_by_time_and_trace_and_truncates`,
