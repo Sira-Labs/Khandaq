@@ -87,6 +87,9 @@ class ApiToken(Base):
     hash: Mapped[str] = mapped_column(Text, nullable=False)
     last_used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # When the token stops working (spec 055); at or after it the token is refused like a revoked
+    # one. Set once at creation, never extended.
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[dt.datetime] = _created_at()
 
 

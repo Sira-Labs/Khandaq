@@ -6,6 +6,7 @@ a live Keycloak (the real client is deploy-verified). Requires a Postgres test d
 
 from __future__ import annotations
 
+import datetime as dt
 import os
 from urllib.parse import parse_qs, urlparse
 
@@ -170,6 +171,69 @@ def test_api_token_create_use_revoke(client):
     assert client.delete(f"/api/auth/tokens/{token_id}", headers=dev).status_code == 204
     after = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert after.status_code == 401
+
+
+def _expiry(value: str) -> dt.datetime:
+    parsed = dt.datetime.fromisoformat(value)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt.UTC)
+
+
+def test_a_new_token_expires_after_the_default_ttl_and_the_list_shows_it(client):
+    # Spec 055: every token carries an expiry, 90 days ahead unless asked otherwise.
+    dev = {"X-Khandaq-Dev-User": "bob@test"}
+    before = dt.datetime.now(dt.UTC)
+    created = client.post("/api/auth/tokens", json={"name": "ci"}, headers=dev)
+    assert created.status_code == 201
+    expires = _expiry(created.json()["expires_at"])
+    assert before + dt.timedelta(days=90) - dt.timedelta(seconds=5) <= expires
+    assert expires <= dt.datetime.now(dt.UTC) + dt.timedelta(days=90) + dt.timedelta(seconds=5)
+
+    listed = client.get("/api/auth/tokens", headers=dev).json()
+    row = next(t for t in listed if t["id"] == created.json()["id"])
+    assert _expiry(row["expires_at"]) == expires
+
+
+def test_a_token_can_be_given_its_own_ttl_and_an_out_of_range_one_is_refused(client):
+    dev = {"X-Khandaq-Dev-User": "bob@test"}
+    before = dt.datetime.now(dt.UTC)
+    short = client.post("/api/auth/tokens", json={"name": "seven", "ttl_days": 7}, headers=dev)
+    assert short.status_code == 201
+    expires = _expiry(short.json()["expires_at"])
+    assert before + dt.timedelta(days=7) - dt.timedelta(seconds=5) <= expires
+    assert expires <= dt.datetime.now(dt.UTC) + dt.timedelta(days=7) + dt.timedelta(seconds=5)
+
+    count = len(client.get("/api/auth/tokens", headers=dev).json())
+    for bad in (0, 366, -1, "7", "soon", 1.5, 7.0, True):
+        refused = client.post(
+            "/api/auth/tokens", json={"name": "bad", "ttl_days": bad}, headers=dev
+        )
+        assert refused.status_code == 422, bad
+    assert len(client.get("/api/auth/tokens", headers=dev).json()) == count
+
+
+def test_an_expired_token_is_refused_like_a_revoked_one(client, db):
+    from khandaq.models import ApiToken
+
+    dev = {"X-Khandaq-Dev-User": "bob@test"}
+    created = client.post("/api/auth/tokens", json={"name": "ci"}, headers=dev).json()
+    auth = {"Authorization": f"Bearer {created['token']}"}
+    assert client.get("/api/auth/me", headers=auth).status_code == 200
+
+    with Session(db) as s:
+        row = s.get(ApiToken, created["id"])
+        row.expires_at = dt.datetime.now(dt.UTC) - dt.timedelta(seconds=1)
+        s.commit()
+
+    expired = client.get("/api/auth/me", headers=auth)
+    assert expired.status_code == 401
+    engagement = client.post("/api/engagements", json={"name": "late"}, headers=auth)
+    assert engagement.status_code == 401
+
+    # The same answer as a revoked token: the client cannot tell expiry from revocation.
+    client.delete(f"/api/auth/tokens/{created['id']}", headers=dev)
+    revoked = client.get("/api/auth/me", headers=auth)
+    assert revoked.status_code == expired.status_code
+    assert revoked.json() == expired.json()
 
 
 def test_logout_revokes_session(client, fake):

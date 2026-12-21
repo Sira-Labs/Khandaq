@@ -135,7 +135,7 @@ Exit (**R2 done**): continuous monitoring with regression alerts; coverage acros
 |---|---|
 | 10 | IR/forensics: OTel GenAI / Langfuse trace import → incident timelines (phase 10) |
 | 11 | Findings → detections; full framework/Navigator exports (✅ spec 051: framework-filtered reports and the framework coverage export, JSON and CSV; ✅ spec 053: findings → detections — a finding linked to an imported span, API; ✅ spec 054: the detections in the console — list, finding filter, record form and Remove, and a finding's detections in its drawer) |
-| 12 | SSO/SCIM, API-token hardening, multi-node adapter runners, production promotion |
+| 12 | SSO/SCIM, API-token hardening, multi-node adapter runners, production promotion (✅ spec 055: API tokens expire — every token carries `expires_at` (default 90 days, `KHANDAQ_API_TOKEN_TTL_DAYS`), `POST /api/auth/tokens` takes `ttl_days` 1–365, an expired token is refused 401 like a revoked one, migration 0019 backfills existing tokens with `created_at` + 90 days) |
 
 ### Sprint 10 — forensics (phase 10)
 | Story | Spec | Pri |

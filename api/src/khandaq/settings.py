@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     oidc_client_id: str = "khandaq-api"
     oidc_client_secret: str = ""
     session_ttl_hours: int = 12
+    # How long an API token minted without its own lifetime lives (spec 055). Every token carries
+    # an expiry; this is the default, bounded so a token cannot be minted to live forever.
+    api_token_ttl_days: int = Field(default=90, ge=1, le=365)
     admin_email: str = ""
     # Who may sign in besides admin_email: comma-separated addresses. The realm brokers any Google
     # or GitHub account, so without this list anyone could sign in and start runs.
