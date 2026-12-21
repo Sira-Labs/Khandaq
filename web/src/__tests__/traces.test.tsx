@@ -5,20 +5,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   type IncidentTimeline,
+  type Me,
+  type Member,
   type Run,
   type Span,
   type TimelineEntry,
+  type TraceImportOut,
   type TraceSummary,
 } from "../api";
 import { TracesPanel, finalRuns, formatMs, formatTokens } from "../components/TracesPanel";
 
-// Spec 050: the imported traces and the incident timeline in the console. Synthetic traces and
-// digests only; every field is the API's answer of spec 049.
+// Spec 050: the imported traces and the incident timeline in the console. Spec 052: the import
+// form. Synthetic traces and digests only; every field is the API's answer of spec 049.
 const api = vi.hoisted(() => ({
   listTraces: vi.fn(),
   getTrace: vi.fn(),
   incidentTimeline: vi.fn(),
   listRuns: vi.fn(),
+  me: vi.fn(),
+  listMembers: vi.fn(),
+  importTraces: vi.fn(),
 }));
 
 vi.mock("../api", async (orig) => {
@@ -156,11 +162,36 @@ function run(id: string, state: string): Run {
   return { id, adapter: "echo", state, reject_reason: null, target_id: "tgt_1" };
 }
 
-function show() {
+const ME: Me = {
+  id: "usr_1",
+  email: "alice@acme.test",
+  display_name: "Alice",
+  org_role: "member",
+  csrf_token: "csrf-123",
+  auth: "session",
+};
+
+const MEMBER_VIEWER: Member = { user_id: "usr_1", role: "viewer", email: "alice@acme.test" };
+
+const IMPORT_OUT: TraceImportOut = {
+  import_id: "imp_1",
+  source: "otel-genai",
+  payload_sha256: SHA,
+  payload_bytes: 21,
+  spans_total: 9,
+  spans_kept: 4,
+  spans_stored: 3,
+  spans_duplicate: 1,
+  spans_skipped: 5,
+  traces: 2,
+  imported_at: "2026-12-19T10:00:00Z",
+};
+
+function show(state = "active") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={qc}>
-      <TracesPanel engagementId="eng_1" />
+      <TracesPanel engagementId="eng_1" state={state} />
     </QueryClientProvider>,
   );
   return { ...view, qc };
@@ -171,10 +202,16 @@ beforeEach(() => {
   api.getTrace.mockReset();
   api.incidentTimeline.mockReset();
   api.listRuns.mockReset();
+  api.me.mockReset();
+  api.listMembers.mockReset();
+  api.importTraces.mockReset();
   api.listTraces.mockResolvedValue([]);
   api.getTrace.mockResolvedValue({ trace_id: "gateway/chat", spans: [] });
   api.incidentTimeline.mockResolvedValue(timeline([]));
   api.listRuns.mockResolvedValue([]);
+  api.me.mockResolvedValue(ME);
+  api.listMembers.mockResolvedValue([MEMBER_VIEWER]);
+  api.importTraces.mockResolvedValue(IMPORT_OUT);
 });
 
 describe("traces panel (spec 050)", () => {
@@ -489,5 +526,179 @@ describe("traces panel (spec 050)", () => {
     expect(finalRuns([run("r2", "succeeded"), run("r1", "failed"), run("r3", "rejected")])).toBe(
       "r1,r2,r3",
     );
+  });
+});
+
+describe("trace import form (spec 052)", () => {
+  const formButton = () => screen.queryByRole("button", { name: "Import traces" });
+
+  it("shows the import form only to an owner or operator, and says so to the others", async () => {
+    // A viewer of the engagement: no form, and the panel says why.
+    const viewer = show();
+    expect(
+      await screen.findByText("Importing traces needs the engagement owner or operator role."),
+    ).toBeInTheDocument();
+    expect(formButton()).toBeNull();
+    viewer.unmount();
+
+    // An engagement operator and its owner get the form.
+    for (const role of ["operator", "owner"]) {
+      api.listMembers.mockResolvedValue([{ ...MEMBER_VIEWER, role }]);
+      const view = show();
+      expect(await screen.findByRole("button", { name: "Import traces" })).toBeInTheDocument();
+      expect(screen.getByLabelText("trace export")).toBeInTheDocument();
+      expect(screen.getByLabelText("trace export file")).toBeInTheDocument();
+      view.unmount();
+    }
+
+    // A plain member (no membership row) and an org read_only user with an owner row: no form.
+    api.listMembers.mockResolvedValue([]);
+    const plain = show();
+    expect(
+      await screen.findByText("Importing traces needs the engagement owner or operator role."),
+    ).toBeInTheDocument();
+    expect(formButton()).toBeNull();
+    plain.unmount();
+
+    api.me.mockResolvedValue({ ...ME, org_role: "read_only" });
+    api.listMembers.mockResolvedValue([{ ...MEMBER_VIEWER, role: "owner" }]);
+    const readOnly = show();
+    expect(
+      await screen.findByText("Importing traces needs the engagement owner or operator role."),
+    ).toBeInTheDocument();
+    expect(formButton()).toBeNull();
+    readOnly.unmount();
+
+    // An org admin is an owner of every engagement; no members read is needed.
+    api.me.mockResolvedValue({ ...ME, org_role: "admin" });
+    api.listMembers.mockReset();
+    const admin = show();
+    expect(await screen.findByRole("button", { name: "Import traces" })).toBeInTheDocument();
+    expect(api.listMembers).not.toHaveBeenCalled();
+    admin.unmount();
+  });
+
+  it("shows no form while the role cannot be established", async () => {
+    // `me` fails: neither the form nor a message is shown.
+    api.me.mockRejectedValueOnce(new ApiError(503, "me unavailable"));
+    const noMe = show();
+    await waitFor(() => expect(api.me).toHaveBeenCalled());
+    expect(formButton()).toBeNull();
+    expect(
+      screen.queryByText("Importing traces needs the engagement owner or operator role."),
+    ).toBeNull();
+    noMe.unmount();
+
+    // The members read is still pending: the member's role is unknown, so nothing is claimed.
+    api.listMembers.mockReset();
+    api.listMembers.mockReturnValueOnce(new Promise<Member[]>(() => {}));
+    show();
+    expect(await screen.findByTestId("traces-block")).toBeInTheDocument();
+    await waitFor(() => expect(api.listMembers).toHaveBeenCalled());
+    expect(formButton()).toBeNull();
+    expect(
+      screen.queryByText("Importing traces needs the engagement owner or operator role."),
+    ).toBeNull();
+  });
+
+  it("imports a pasted export and shows the counts the API returned, then reads the traces and the timeline again", async () => {
+    api.listMembers.mockResolvedValue([{ ...MEMBER_VIEWER, role: "owner" }]);
+    api.listTraces.mockResolvedValueOnce([]).mockResolvedValue([TRACE_A]);
+    api.incidentTimeline.mockResolvedValueOnce(timeline([])).mockResolvedValue(timeline([SPAN_ENTRY]));
+    show();
+
+    const textarea = (await screen.findByLabelText("trace export")) as HTMLTextAreaElement;
+    await waitFor(() => expect(api.incidentTimeline).toHaveBeenCalledTimes(1));
+    // Nothing typed or chosen: nothing to send.
+    expect(formButton()).toBeDisabled();
+
+    const pasted = '  {"resourceSpans": []}\n';
+    fireEvent.change(textarea, { target: { value: pasted } });
+    const button = formButton()!;
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+
+    // The export itself is the body, exactly as pasted; the API's counts are shown as sent.
+    await waitFor(() => expect(api.importTraces).toHaveBeenCalledWith("eng_1", pasted));
+    const result = await screen.findByTestId("trace-import-result");
+    expect(result).toHaveAttribute("role", "status");
+    expect(result).toHaveTextContent(
+      "Imported imp_1 (otel-genai): 9 spans total, 4 kept, 3 stored, 1 duplicate, 5 skipped, 2 traces.",
+    );
+    // The form is empty again and the list and the timeline were read again.
+    expect(textarea.value).toBe("");
+    await waitFor(() => expect(api.listTraces).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId("trace-row")).toHaveTextContent("gateway/chat");
+    await waitFor(() => expect(api.incidentTimeline).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId("timeline-entry")).toHaveTextContent("generate");
+  });
+
+  it("imports a chosen file, and choosing a file clears the paste while typing clears the file", async () => {
+    api.listMembers.mockResolvedValue([{ ...MEMBER_VIEWER, role: "operator" }]);
+    show();
+    const textarea = (await screen.findByLabelText("trace export")) as HTMLTextAreaElement;
+    const field = screen.getByLabelText("trace export file") as HTMLInputElement;
+
+    // A paste is replaced by a chosen file.
+    fireEvent.change(textarea, { target: { value: '{"traces": []}' } });
+    const file = new File(['{"traces": []}'], "export.json", { type: "application/json" });
+    fireEvent.change(field, { target: { files: [file] } });
+    expect(textarea.value).toBe("");
+    fireEvent.click(formButton()!);
+    await waitFor(() => expect(api.importTraces).toHaveBeenLastCalledWith("eng_1", file));
+
+    // After the success the field is cleared; a typed export replaces a chosen file again.
+    await waitFor(() => expect(field.value).toBe(""));
+    fireEvent.change(field, { target: { files: [file] } });
+    fireEvent.change(textarea, { target: { value: '{"traces": [1]}' } });
+    expect(field.value).toBe("");
+    fireEvent.click(formButton()!);
+    await waitFor(() =>
+      expect(api.importTraces).toHaveBeenLastCalledWith("eng_1", '{"traces": [1]}'),
+    );
+  });
+
+  it("shows a 413 and a 422 refusal with the API's message and keeps the input", async () => {
+    api.listMembers.mockResolvedValue([{ ...MEMBER_VIEWER, role: "owner" }]);
+    const { container } = show();
+    const textarea = (await screen.findByLabelText("trace export")) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: '{"traces": []}' } });
+
+    api.importTraces.mockRejectedValueOnce(new ApiError(413, "the import exceeds 2000000 bytes"));
+    fireEvent.click(formButton()!);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Import refused (413): the import exceeds 2000000 bytes",
+    );
+    // The paste stays for a retry; no counts are shown.
+    expect(textarea.value).toBe('{"traces": []}');
+    expect(screen.queryByTestId("trace-import-result")).toBeNull();
+
+    // A 422 with markup in its message: text only, never an element.
+    api.importTraces.mockRejectedValueOnce(
+      new ApiError(422, 'not an OTLP JSON or Langfuse trace export <img src=x onerror=alert(1)>'),
+    );
+    fireEvent.click(formButton()!);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Import refused (422): not an OTLP JSON or Langfuse trace export <img src=x onerror=alert(1)>",
+    );
+    expect(container.querySelector("img")).toBeNull();
+
+    // A changed input clears the refusal.
+    fireEvent.change(textarea, { target: { value: '{"traces": [1]}' } });
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // Anything that is not an ApiError is still said.
+    api.importTraces.mockRejectedValueOnce(new Error("network down"));
+    fireEvent.click(formButton()!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Import failed: network down");
+  });
+
+  it("says a closed engagement takes no traces instead of the form", async () => {
+    api.listMembers.mockResolvedValue([{ ...MEMBER_VIEWER, role: "owner" }]);
+    show("closed");
+    expect(await screen.findByText("A closed engagement takes no traces.")).toBeInTheDocument();
+    expect(formButton()).toBeNull();
+    expect(screen.queryByLabelText("trace export")).toBeNull();
   });
 });

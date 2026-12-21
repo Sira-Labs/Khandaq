@@ -923,10 +923,24 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       Local: `pnpm lint` and `pnpm test` (17 files, 126 tests) green. Open follow-ups (TASKS): the
       import form in the console, the `limit` for `GET …/traces` (S10-1 follow-up). Next: the
       remaining "not done" follow-ups of spec 045/047 and sprint 11.
-- [ ] S10-2 follow-up — **the import form in the console**: paste or choose an OTel GenAI or
-      Langfuse export and show the counts of `TraceImportOut` (spans kept/stored/duplicate/skipped,
-      traces), with the 413 and 422 messages; owner/operator only (spec 049). Needs its own spec
-      (a write control; the export body is the request's body, not a JSON field).
+- [x] S10-2 follow-up — spec 052 the import form in the console (nightly run of 2026-12-21,
+      UTC): `TraceImportForm` in the Traces block of `TracesPanel`, for an effective engagement
+      `owner` or `operator` only (`mayImport`: an org admin is owner, an org `read_only` user is
+      capped to viewer, else the member row names the role; `api.listMembers` reads it). A
+      textarea or a chosen JSON file is the request's own body (`api.importTraces` →
+      `POST …/traces/import`, `Content-Type: application/json`, the session's CSRF header — not
+      a JSON field around the export); choosing a file clears the paste and typing clears the
+      file; the button is disabled while pending or without input. On 201 the counts of
+      `TraceImportOut` are shown as the API sent them (spans total, kept, stored, duplicate,
+      skipped, traces, with `import_id` and `source`), the form is cleared and the
+      traces list and the timeline are read again; a refusal is `Import refused (<status>):
+      <message>` for an `ApiError` else `Import failed: <message>`, with the input kept for a
+      retry; markup is text. A viewer reads "Importing traces needs the engagement owner or
+      operator role.", a closed engagement "A closed engagement takes no traces.", and while
+      the role is unknown (an unanswered or failed `me` or members read) no form is shown. No
+      API change. Tests: `traces.test.tsx` (6 cases), `api.test.ts` (3 cases); `pnpm lint` and
+      `pnpm test` (17 files, 135 tests) green. Open follow-ups (TASKS): the dot-only trace id
+      lookup.
 - [ ] S10-2 follow-up — **a browser-safe lookup for dot-only trace ids** (from CodeRabbit on #121):
       the Langfuse import accepts `.` and `..` as trace ids, but the read route takes the id as a
       path parameter and a browser normalises a dot segment out of the path (`%2E%2E` too), so
