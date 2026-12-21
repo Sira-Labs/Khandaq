@@ -201,6 +201,19 @@ def langfuse_trace() -> dict:
     }
 
 
+def _later_langfuse_trace() -> dict:
+    """The same Langfuse shape under another trace id, one hour later."""
+    payload = langfuse_trace()
+    payload["id"] = "lf-trace-2"
+    payload["timestamp"] = "2026-12-19T12:00:00.000Z"
+    for observation in payload["observations"]:
+        observation["traceId"] = "lf-trace-2"
+        for key in ("startTime", "endTime"):
+            if key in observation:
+                observation[key] = observation[key].replace("T11:", "T12:")
+    return payload
+
+
 def _body(payload) -> bytes:
     if isinstance(payload, bytes):
         return payload
@@ -629,6 +642,30 @@ def test_the_traces_route_lists_traces_newest_first(env):
     assert earlier["spans"] == 2 and earlier["error_spans"] == 1
     assert earlier["models"] == ["gpt-4o", "gpt-4o-mini"]
     assert (earlier["input_tokens"], earlier["output_tokens"]) == (12, 34)
+
+
+def test_the_traces_route_takes_a_limit_and_refuses_an_out_of_range_one(env):
+    client, db = env
+    eng = _engagement(client, db, "list-limit")
+    assert _import(client, eng, otel_export()).status_code == 201
+    assert _import(client, eng, langfuse_trace()).status_code == 201
+    assert _import(client, eng, _later_langfuse_trace()).status_code == 201
+    base = f"/api/engagements/{eng}/traces"
+    assert [t["trace_id"] for t in client.get(base, headers=OWNER).json()] == [
+        "lf-trace-2",
+        "lf-trace-1",
+        TRACE,
+    ]
+    assert [t["trace_id"] for t in client.get(f"{base}?limit=1", headers=OWNER).json()] == [
+        "lf-trace-2"
+    ]
+    assert [t["trace_id"] for t in client.get(f"{base}?limit=2", headers=OWNER).json()] == [
+        "lf-trace-2",
+        "lf-trace-1",
+    ]
+    assert len(client.get(f"{base}?limit=500", headers=OWNER).json()) == 3
+    for bad in ("0", "501", "-1", "abc", "1.5"):
+        assert client.get(f"{base}?limit={bad}", headers=OWNER).status_code == 422, bad
 
 
 def test_one_trace_is_read_in_time_order_and_not_across_engagements(env):
