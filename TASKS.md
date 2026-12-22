@@ -1140,6 +1140,27 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       `findings.test.tsx` (4 new cases); `pnpm lint`, `pnpm build` and `pnpm test` (19 files, 167
       tests) green. Next in sprint 12: SSO/SCIM, multi-node adapter runners, production promotion
       (no spec yet).
+- [x] S12-5 — spec 059 the operator guide (nightly run of 2026-12-22, UTC): `docs/specs/059-operator-guide.md`,
+      `docs/guides/operator-guide.md` — the day-2 guide for a running instance, linked from the
+      README and `deploy/README.md`. Sections: roles (org `admin`/`member`/`read_only`, engagement
+      `owner`/`operator`/`analyst`/`viewer`, effective role from `deps.effective_role`, the minimum
+      role per call); the engagement routine (create → targets incl. digest-named content and
+      upload → scope + RoE → scope-check → optional credential → activate → run a suite → findings
+      and probe-family grouping → ledger and evidence → reports, `report/verify` and
+      `khandaq-core ledger-verify` → campaigns and alerts → scanner consensus, guardrail replay,
+      traces, detections, AI-BOM → close); platform day-2 (health/version/deployment, redeploy by
+      `sha-…` tag and migration on boot, smoke test, `khandaq_app` vs owner login, key table with
+      rotation and loss, backups, sign-in and tokens); a troubleshooting table; and the known gaps.
+      Decisions: it documents only what is on `main` and names the gaps instead of hiding them —
+      no route adds an engagement member or sets an org role (owner-login SQL for both is shown),
+      a finding has `status` but no triage action, only `docker-socket` adapter execution is
+      wired, and there is no scheduled deploy; deployment steps stay in `deploy/README.md` and
+      `deploy/caprover.md` and are linked, not repeated. Docs only; no code, schema or workflow
+      change. Verified by inspection: the 24 `KHANDAQ_*` names in the guide are fields in
+      `settings.py` or keys in `deploy/.env.example` (`KHANDAQ_TOKEN` is `deploy/smoke.py`'s own
+      variable), every route named exists in `api/src/khandaq/routers/`, and the local links
+      resolve. Next in sprint 12: SSO/SCIM, multi-node adapter runners, production promotion
+      (no spec yet).
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 

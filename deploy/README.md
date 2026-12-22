@@ -8,6 +8,9 @@ Three paths:
   [`caprover.md`](caprover.md).
 - **Single-box self-host** with `docker compose` for one operator on a trusted machine — below.
 
+Once an instance is up, day-2 work (roles, the engagement routine, keys, backups, upgrades,
+troubleshooting) is in [`docs/guides/operator-guide.md`](../docs/guides/operator-guide.md).
+
 > `ghcr.io/sira-labs/khandaq-api` and `-web` are published by CI (`.github/workflows/release.yml`) on
 > every push to `main`. The current images are the **bootable R1 skeleton**: the API serves
 > `/api/health` and `/api/version` (fail-closed in prod) and the web app serves the landing page and

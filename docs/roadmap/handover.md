@@ -187,7 +187,8 @@ feature is off until the key is set on the api and the worker.
   `group by probe family` checkbox on the Findings page.
 - Digest-pinned adapter images (pin by sha256, not just tag).
 - Auto staging deploy after merge.
-- An operator guide.
+- An operator guide: **done** as spec 059 (2026-12-22) —
+  `docs/guides/operator-guide.md`, the day-2 guide for a running instance.
 
 **Further out (R2/R3 forecast):** ART on a Docker host end to end (spec 035 is done, 2026-11-23, but
 its image has not run in a real container yet); more estimators and ART's other families; supply chain

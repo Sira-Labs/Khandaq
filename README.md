@@ -79,6 +79,8 @@ flowchart LR
 ```
 
 Decisions are recorded as ADRs in `docs/adr/`; the map is `docs/architecture/03-system-architecture.md`.
+Operating a running instance — roles, the engagement routine, keys, backups and troubleshooting —
+is in [`docs/guides/operator-guide.md`](docs/guides/operator-guide.md).
 
 ## Repository layout
 
