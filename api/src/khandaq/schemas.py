@@ -111,6 +111,9 @@ class AdapterOut(BaseModel):
     # Spec 038: an offline adapter reaches no network and is handed these stored contents.
     offline: bool
     inputs: list[str]
+    # Spec 058: the image reference, and the digest it is pinned to when one is in effect.
+    image: str | None = None
+    image_digest: str | None = None
 
 
 class RunCreate(BaseModel):
@@ -132,6 +135,9 @@ class RunOut(BaseModel):
     ended_at: dt.datetime | None
     created_at: dt.datetime
     campaign_id: str | None = None
+    # Spec 058: the image reference a container run was started from (null for builtin or
+    # rejected runs, and for runs recorded before the column existed).
+    adapter_image: str | None = None
 
 
 class FindingOut(BaseModel):

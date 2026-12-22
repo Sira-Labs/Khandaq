@@ -1034,3 +1034,71 @@ def test_a_one_input_offline_run_hands_over_the_model_only():
     with tarfile.open(fileobj=io.BytesIO(cli.stdin["start"]), mode="r:") as tar:
         members = {m.name: (tar.extractfile(m).read(), m.isfile(), m.mode) for m in tar}
     assert members == {"model": (INPUTS["model"], True, 0o444)}
+
+
+# --- digest-pinned adapter images (spec 058) ------------------------------------------------------
+
+DIGEST_GARAK = "sha256:" + "ab" * 32
+DIGEST_ART = "sha256:" + "cd" * 32
+PINNED_GARAK = "ghcr.io/sira-labs/khandaq-adapter-garak@" + DIGEST_GARAK
+
+
+def _digest_runner(cli, manifest=None, digests: str = "garak=" + DIGEST_GARAK) -> DockerRunner:
+    settings = SETTINGS.model_copy(update={"adapter_digests": digests})
+    return DockerRunner(
+        manifest or MANIFEST,
+        settings,
+        cli=cli,
+        resolver=lambda host, port: ["203.0.113.7"],
+    )
+
+
+def test_the_pinned_digest_is_the_image_docker_creates():
+    cli = FakeCli(CliResult(0, GOOD_OUTPUT, b""))
+    _digest_runner(cli).run(_request())
+    create = cli.find("create", "--name")
+    assert create[-1] == PINNED_GARAK
+    assert ":0.17.0" not in create[-1]
+
+
+def test_an_offline_run_uses_the_pinned_digest():
+    cli = OfflineCli(CliResult(0, GOOD_OUTPUT, b""))
+    settings = SETTINGS.model_copy(update={"adapter_digests": "art=" + DIGEST_ART})
+    DockerRunner(OFFLINE, settings, cli=cli).run(_offline_request(), inputs=INPUTS)
+    assert cli.find("create")[-1] == "ghcr.io/sira-labs/khandaq-adapter-art@" + DIGEST_ART
+
+
+def test_the_env_pin_wins_over_the_manifest_pin():
+    manifest = dataclasses.replace(MANIFEST, image_digest="sha256:" + "11" * 32)
+    cli = FakeCli(CliResult(0, GOOD_OUTPUT, b""))
+    _digest_runner(cli, manifest=manifest).run(_request())
+    assert cli.find("create", "--name")[-1] == PINNED_GARAK
+
+
+def test_the_manifest_pin_is_used_without_an_env_pin():
+    manifest = dataclasses.replace(MANIFEST, image_digest=DIGEST_GARAK)
+    cli = FakeCli(CliResult(0, GOOD_OUTPUT, b""))
+    _digest_runner(cli, manifest=manifest, digests="").run(_request())
+    assert cli.find("create", "--name")[-1] == PINNED_GARAK
+
+
+def test_an_unpinned_adapter_keeps_its_tag_reference():
+    cli = FakeCli(CliResult(0, GOOD_OUTPUT, b""))
+    _digest_runner(cli, digests="mcp-scanner=" + DIGEST_ART).run(_request())
+    assert cli.find("create", "--name")[-1] == MANIFEST.image
+
+
+def test_image_reference_pins_a_tag_and_keeps_an_image_without_a_tag():
+    from khandaq.adapters.docker import image_reference
+
+    assert (
+        image_reference("ghcr.io/sira-labs/khandaq-adapter-garak:0.17.0", DIGEST_GARAK)
+        == PINNED_GARAK
+    )
+    assert image_reference("ghcr.io/sira-labs/khandaq-adapter-garak", DIGEST_GARAK) == PINNED_GARAK
+    assert image_reference("localhost:5000/khandaq/adapter:1.0", DIGEST_GARAK) == (
+        "localhost:5000/khandaq/adapter@" + DIGEST_GARAK
+    )
+    assert image_reference(PINNED_GARAK, None) == PINNED_GARAK
+    assert image_reference(PINNED_GARAK, DIGEST_ART) == PINNED_GARAK  # already a digest
+    assert image_reference(MANIFEST.image, None) == MANIFEST.image

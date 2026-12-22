@@ -7,6 +7,7 @@ skip otherwise.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 from pathlib import Path
 
@@ -47,7 +48,56 @@ def test_container_manifests_match_their_adapter_yaml(manifest):
     assert manifest.offline == disk.get("offline", False)
     assert list(manifest.inputs) == disk.get("inputs", [])
     assert manifest.corpus == disk.get("corpus", False)
+    assert manifest.image_digest == disk.get("image_digest")
     assert manifest.problems() == []
+
+
+# --- digest-pinned adapter images (spec 058) ------------------------------------------------------
+
+DIGEST = "sha256:" + "ab" * 32
+
+
+def test_the_manifest_refuses_a_digest_that_is_not_sha256():
+    good = dataclasses.replace(get_manifest("garak"), image_digest=DIGEST)
+    assert good.problems() == []
+    for bad in (
+        "ab" * 32,
+        "md5:" + "ab" * 16,
+        "sha256:" + "ab" * 31,
+        "sha256:" + "ab" * 33,
+        "sha256:" + "AB" * 32,
+        "sha256:" + "zz" * 32,
+        " " + DIGEST,
+        "",
+    ):
+        problems = dataclasses.replace(good, image_digest=bad).problems()
+        assert any("image_digest" in p for p in problems), bad
+
+
+@needs_db
+def test_the_adapter_list_shows_the_image_and_no_pin_without_one(ctx):
+    client, _ = ctx
+    by_name = {a["name"]: a for a in client.get("/api/adapters", headers=OWNER).json()}
+    assert by_name["garak"]["image"] == "ghcr.io/sira-labs/khandaq-adapter-garak:0.17.0"
+    assert by_name["garak"]["image_digest"] is None
+    assert by_name["echo"]["image"] is None and by_name["echo"]["image_digest"] is None
+
+
+@needs_db
+def test_the_adapter_list_shows_the_effective_digest_pin(ctx):
+    from khandaq.settings import get_settings
+
+    client, _ = ctx
+    settings = get_settings()
+    previous = settings.adapter_digests
+    try:
+        settings.adapter_digests = "garak=" + DIGEST
+        by_name = {a["name"]: a for a in client.get("/api/adapters", headers=OWNER).json()}
+        assert by_name["garak"]["image_digest"] == DIGEST
+        assert by_name["garak"]["image"] == "ghcr.io/sira-labs/khandaq-adapter-garak:0.17.0"
+        assert by_name["mcp-scanner"]["image_digest"] is None
+    finally:
+        settings.adapter_digests = previous
 
 
 def test_garak_is_a_registered_container_adapter():
@@ -760,3 +810,19 @@ def test_the_manifest_validator_in_ci_knows_the_same_rules_for_inputs():
     ):
         problems = tool.validate_manifest({**good, **change})
         assert any(problem in p for p in problems), (change, problems)
+
+
+def test_the_manifest_validator_in_ci_knows_the_same_rule_for_a_digest():
+    """Spec 058: the CI validator and the manifest model agree on what a digest pin is."""
+    import importlib.util
+
+    path = REPO / "adapters" / "_tooling" / "validate_manifests.py"
+    spec = importlib.util.spec_from_file_location("validate_manifests", path)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    good = yaml.safe_load((REPO / "adapters" / "garak" / "adapter.yaml").read_text())
+    assert tool.validate_manifest(good) == []
+    assert tool.validate_manifest({**good, "image_digest": DIGEST}) == []
+    for bad in ("ab" * 32, "sha256:abc", "sha256:" + "AB" * 32, "sha256:" + "ab" * 33, ""):
+        problems = tool.validate_manifest({**good, "image_digest": bad})
+        assert any("image_digest" in p for p in problems), (bad, problems)
