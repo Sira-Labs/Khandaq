@@ -183,7 +183,8 @@ feature is off until the key is set on the api and the worker.
 **Platform items offered but not yet specced (each needs a spec first, per the session protocol):**
 - A requests-per-minute limiter for garak (a pacing forwarder): **specced and implemented as
   spec 032** (2026-11-16); the PR waits for the owner's sign-off (ADR-0018).
-- Findings view grouped by probe family in the console.
+- Findings view grouped by probe family in the console: **done** as spec 057 (2026-12-22) — a
+  `group by probe family` checkbox on the Findings page.
 - Digest-pinned adapter images (pin by sha256, not just tag).
 - Auto staging deploy after merge.
 - An operator guide.
