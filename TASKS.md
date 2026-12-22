@@ -1142,7 +1142,8 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       (no spec yet).
 - [x] S12-4 — spec 058 digest-pinned adapter images (nightly run of 2026-12-22, UTC):
       `docs/specs/058-digest-pinned-adapter-images.md` (platform item from `handover.md` §7). An
-      adapter's manifest may name `image_digest` (sha256 + 64 lowercase hex) and
+      adapter's manifest may name `image_digest` (sha256 + 64 lowercase hex; the worker reads the
+      registry entry, which the drift test keeps equal to `adapters/<tool>/adapter.yaml`) and
       `KHANDAQ_ADAPTER_DIGESTS` pins the images a release built (`garak=sha256:…`, set on the api
       and the worker); an operator entry wins over the manifest. A pinned adapter is started as
       `repo@sha256:<digest>` in `docker create` for a networked and for an offline run — Docker

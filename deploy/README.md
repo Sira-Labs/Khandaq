@@ -98,12 +98,15 @@ Read the digest of a published image with
 `docker buildx imagetools inspect ghcr.io/sira-labs/khandaq-adapter-garak:0.17.0`. Each entry
 makes every run of that adapter start `repo@sha256:<digest>` in `docker create`: Docker pulls and
 starts an image only if its content hashes to that digest and refuses anything else — there is no
-fallback to the tag. An entry wins over the `image_digest` of the adapter's manifest
-(`adapters/<tool>/adapter.yaml`). A malformed entry, a name this build does not know or the
-built-in `echo` stop the api and the worker from starting, in every environment. `GET
-/api/adapters` shows each adapter's `image` and its effective `image_digest`, `GET /api/deployment`
-lists the container adapters as `pinned` or `unpinned`, and every container run records the
-reference it was started from in `adapter_image`. Without a pin an adapter runs by tag, as before.
+fallback to the tag. An entry wins over the manifest's `image_digest`: a pin written into the
+adapter itself, which the worker reads from the registry entry
+(`api/src/khandaq/adapters/registry.py`) — the `adapter.yaml` of the adapter and that entry must
+carry the same `image_digest` (a drift test compares them), so pinning by configuration alone
+needs no rebuild. A malformed entry, a name this build does not know or the built-in `echo` stop
+the api and the worker from starting, in every environment. `GET /api/adapters` shows each
+adapter's `image` and its effective `image_digest`, `GET /api/deployment` lists the container
+adapters as `pinned` or `unpinned`, and every container run records the reference it was started
+from in `adapter_image`. Without a pin an adapter runs by tag, as before.
 
 ## Campaigns and alerts (specs 016, 017)
 

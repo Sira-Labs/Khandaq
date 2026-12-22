@@ -33,8 +33,9 @@ system, and a run's record says exactly which image bytes it used.
 - **`AdapterManifest.image_digest: str | None = None`** (`adapters/manifest.py`): an optional
   pin in the manifest — `sha256:` followed by exactly 64 lowercase hex digits. `problems()` and
   `adapters/_tooling/validate_manifests.py` refuse any other value; the drift test compares it with
-  `adapters/<tool>/adapter.yaml` (`image_digest`, optional). No adapter ships a pin in this spec:
-  the digests depend on the release build.
+  `adapters/<tool>/adapter.yaml` (`image_digest`, optional). The runtime reads the registry entry
+  (`api/src/khandaq/adapters/registry.py`), not the YAML: a manifest pin needs the same value in
+  both places. No adapter ships a pin in this spec: the digests depend on the release build.
 - **Setting `KHANDAQ_ADAPTER_DIGESTS`** (`Settings.adapter_digests`, default empty): comma-separated
   `<adapter>=sha256:<64 hex>` entries, e.g.
   `garak=sha256:0123…,mcp-scanner=sha256:4567…`. `Settings.adapter_digest_map()` parses it into
