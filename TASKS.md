@@ -1122,6 +1122,24 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       and stays revocable. Next in sprint 12: SSO/SCIM, multi-node adapter runners,
       production promotion (no spec yet; SSO/SCIM and promotion need the owner's servers and
       accounts).
+- [x] S12-3 — spec 057 findings grouped by probe family in the console (nightly run of 2026-12-22,
+      UTC): `docs/specs/057-findings-by-probe-family.md`. The Findings inbox has a `group by probe
+      family` checkbox (unchecked by default): when ticked, one section per family — the rule id
+      up to its second `.` or `:` boundary, the boundary rule of spec 020
+      (`garak.promptinject` for `garak.promptinject.hijackhatehumans`, `promptfoo.harmful` for
+      `promptfoo.harmful:hate`) — shows the family, its count and one badge per severity present;
+      groups are ordered by worst severity, then count, then family name, the API's order is kept
+      inside a family, and a blank or leading-boundary rule id lands in `(no rule id)`.
+      `web/src/families.ts` (`probeFamily`, `groupByFamily`, `severityRank`) is pure and holds no
+      React; the severity filter still applies before grouping and grouping makes no second
+      request. Web only; no API, schema or core change. Decisions: the family is read off the rule
+      id as sent, not from the mapping table — the API does not record which mapping key matched
+      and an overlay would change it (a follow-up if wanted); a one-segment rule id (`modelscan`,
+      `garak.promptinject`) is its own family rather than a catch-all bucket; families are always
+      expanded (collapsing is a follow-up). Tests: `web/src/__tests__/families.test.ts` (5 cases),
+      `findings.test.tsx` (4 new cases); `pnpm lint`, `pnpm build` and `pnpm test` (19 files, 167
+      tests) green. Next in sprint 12: SSO/SCIM, multi-node adapter runners, production promotion
+      (no spec yet).
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 
