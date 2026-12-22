@@ -928,3 +928,24 @@ def test_a_container_run_records_the_pinned_image_reference_it_was_started_from(
         ).one()
     assert row[0] == expected
     assert _run(client, eng_id, ok["id"])["adapter_image"] == expected
+
+
+def test_a_container_run_records_the_tag_reference_when_no_digest_is_pinned(env, monkeypatch):
+    from khandaq import worker
+
+    client, db, settings = env
+    monkeypatch.setattr(settings, "adapter_digests", "")
+    eng_id, tid, _ = _engagement(client, "unpinned-image")
+    _put(client, eng_id, tid, KEY_A)
+    ok = _queue(client, eng_id, tid)
+    cli = EchoingCli(KEY_A)
+
+    worker.drain(db, runner=_docker_runner(settings, cli))
+
+    expected = "ghcr.io/sira-labs/khandaq-adapter-garak:0.17.0"
+    with db.connect() as conn:
+        row = conn.execute(
+            text("SELECT adapter_image FROM runs WHERE id = :r"), {"r": ok["id"]}
+        ).one()
+    assert row[0] == expected
+    assert _run(client, eng_id, ok["id"])["adapter_image"] == expected

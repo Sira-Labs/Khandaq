@@ -109,18 +109,24 @@ system, and a run's record says exactly which image bytes it used.
 Unit (`api/tests/test_docker_runner.py`): `the_pinned_digest_is_the_image_docker_creates` (env pin,
 networked run; last create arg is `repo@sha256:…`, no `:` tag before it),
 `an_offline_run_uses_the_pinned_digest`, `the_env_pin_wins_over_the_manifest_pin`,
-`the_manifest_pin_is_used_without_an_env_pin`, `image_reference_keeps_a_reference_that_already_has_a_digest`.
+`the_manifest_pin_is_used_without_an_env_pin`, `an_unpinned_adapter_keeps_its_tag_reference`,
+`image_reference_pins_a_tag_and_keeps_an_image_without_a_tag`.
 Unit (`api/tests/test_adapter_registry.py`): `the_manifest_refuses_a_digest_that_is_not_sha256`
 (`problems()`), `the_manifest_validator_in_ci_knows_the_same_rule_for_a_digest`
-(`validate_manifests.py`, as for `inputs`), `the_adapter_list_shows_the_image_and_its_effective_digest`.
+(`validate_manifests.py`, as for `inputs`), `the_adapter_list_shows_the_image_and_no_pin_without_one`
+and `the_adapter_list_shows_the_effective_digest_pin`.
 Unit (`api/tests/test_settings.py`): `adapter_digests_parse_into_a_map`,
 `a_malformed_or_unknown_adapter_digest_entry_is_refused` (missing `=`, short/long digest, upper
-case hex, unknown name, `echo`, duplicate — in dev too).
+case hex, unknown name, `echo`, duplicate — in dev too),
+`each_entrypoint_imports_in_a_fresh_interpreter` (`khandaq.settings`, `main`, `migrate`, `worker`
+in their own interpreter, so an import cycle cannot hide behind pytest's collection order).
 Integration (`api/tests/test_migrations.py`): `test_0020_adds_the_adapter_image_column_an_upgraded_install_lacks`.
-Integration (`api/tests/test_run_execution.py` or `test_docker_runner.py` with a fake CLI):
-a container run's row carries `adapter_image` equal to the reference the fake `create` saw.
+Integration (`api/tests/test_target_credentials.py` with a fake CLI):
+`a_container_run_records_the_pinned_image_reference_it_was_started_from` (pinned) and
+`a_container_run_records_the_tag_reference_when_no_digest_is_pinned` (unpinned).
 Integration (`api/tests/test_deployment.py`): `settings_summary` lists pinned and unpinned adapters
-with an env pin set.
+with an env pin set; `a_malformed_adapter_digest_is_summarised_not_raised` (reports `invalid: true`
+instead of raising).
 Security: the existing scope-lock, audit and ledger tests are unchanged and still pass; no route
 or request shape changes.
 

@@ -273,3 +273,27 @@ def test_adapter_digests_parse_into_a_map():
 def test_a_malformed_or_unknown_adapter_digest_entry_is_refused(value):
     with pytest.raises(RuntimeError):
         Settings(adapter_digests=value).validate_runtime()
+
+
+@pytest.mark.parametrize(
+    "module", ["khandaq.settings", "khandaq.main", "khandaq.migrate", "khandaq.worker"]
+)
+def test_each_entrypoint_imports_in_a_fresh_interpreter(module):
+    # Spec 058: khandaq.settings must not import the adapters package, whose __init__ pulls in
+    # runner -> settings while settings is half-initialised. The full suite hid the cycle because
+    # an earlier test module happened to import khandaq.adapters first.
+    import os
+    import subprocess
+    import sys
+
+    src = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
+    env = dict(os.environ)
+    env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    done = subprocess.run(
+        [sys.executable, "-c", f"import {module}"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, f"import {module} failed:\n{done.stderr}"

@@ -65,8 +65,11 @@ def _adapter_images(settings: Settings) -> dict:
     """Container adapters split by whether an image digest is pinned for them (spec 058)."""
     from .adapters.registry import all_manifests
 
-    pins = settings.adapter_digest_map()
     container = [m for m in all_manifests() if not m.builtin]
+    try:
+        pins = settings.adapter_digest_map()
+    except RuntimeError:  # prod refuses it at startup; elsewhere the summary must still build
+        return {"pinned": [], "unpinned": sorted(m.name for m in container), "invalid": True}
     pinned = sorted(m.name for m in container if pins.get(m.name) or m.image_digest)
     unpinned = sorted(m.name for m in container if not (pins.get(m.name) or m.image_digest))
     return {"pinned": pinned, "unpinned": unpinned}

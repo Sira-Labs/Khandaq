@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from .adapters.manifest import valid_digest
+from .digests import valid_digest
 from .evidence_crypto import MIN_KEY_CHARS
 from .evidence_store import parse_store_url
 from .smtp import TLS_SCHEMES, SmtpTarget, parse_smtp_url

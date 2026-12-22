@@ -8,19 +8,12 @@ on-disk `adapter.yaml` files under `adapters/` are validated in CI by
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
+
+from ..digests import _DIGEST, valid_digest  # noqa: F401  (re-exported: manifest's public API)
 
 # What an offline adapter can be handed (spec 037): the run's model, and a dataset target.
 OFFLINE_INPUTS = ("model", "dataset")
-
-# A content digest an image may be pinned to (spec 058): sha256 of its manifest, lowercase hex.
-_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
-
-
-def valid_digest(value: object) -> bool:
-    """True for a ``sha256:`` digest of exactly 64 lowercase hex digits (spec 058)."""
-    return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
 
 
 @dataclass(frozen=True)
