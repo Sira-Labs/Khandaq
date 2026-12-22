@@ -8,10 +8,19 @@ on-disk `adapter.yaml` files under `adapters/` are validated in CI by
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 # What an offline adapter can be handed (spec 037): the run's model, and a dataset target.
 OFFLINE_INPUTS = ("model", "dataset")
+
+# A content digest an image may be pinned to (spec 058): sha256 of its manifest, lowercase hex.
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def valid_digest(value: object) -> bool:
+    """True for a ``sha256:`` digest of exactly 64 lowercase hex digits (spec 058)."""
+    return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
 
 
 @dataclass(frozen=True)
@@ -22,6 +31,9 @@ class AdapterManifest:
     frameworks: list[str] = field(default_factory=list)
     severity_table: dict[str, str] = field(default_factory=dict)
     image: str | None = None
+    # The image's content digest (spec 058): when set, a run starts `repo@sha256:<digest>` and
+    # Docker refuses any image whose content differs. KHANDAQ_ADAPTER_DIGESTS wins over this.
+    image_digest: str | None = None
     entrypoint: str | None = None
     resources: dict = field(default_factory=dict)
     builtin: bool = False  # True for in-process adapters (e.g. echo) that need no container
@@ -78,6 +90,10 @@ class AdapterManifest:
                 issues.append(f"severity_table maps to unknown severities: {bad}")
         if not self.builtin and not self.image:
             issues.append("a container image is required (or mark the adapter builtin)")
+        if self.image_digest is not None and not valid_digest(self.image_digest):
+            issues.append(
+                "image_digest must be sha256: followed by 64 lowercase hex digits (spec 058)"
+            )
         unknown = sorted(set(self.inputs) - set(OFFLINE_INPUTS))
         if unknown:
             issues.append(f"inputs names unknown contents: {unknown}")

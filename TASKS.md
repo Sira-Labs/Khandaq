@@ -1140,6 +1140,34 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       `findings.test.tsx` (4 new cases); `pnpm lint`, `pnpm build` and `pnpm test` (19 files, 167
       tests) green. Next in sprint 12: SSO/SCIM, multi-node adapter runners, production promotion
       (no spec yet).
+- [x] S12-4 — spec 058 digest-pinned adapter images (nightly run of 2026-12-22, UTC):
+      `docs/specs/058-digest-pinned-adapter-images.md` (platform item from `handover.md` §7). An
+      adapter's manifest may name `image_digest` (sha256 + 64 lowercase hex) and
+      `KHANDAQ_ADAPTER_DIGESTS` pins the images a release built (`garak=sha256:…`, set on the api
+      and the worker); an operator entry wins over the manifest. A pinned adapter is started as
+      `repo@sha256:<digest>` in `docker create` for a networked and for an offline run — Docker
+      refuses other content and the runner never falls back to the tag. The reference a container
+      run was started from is recorded in `runs.adapter_image` (migration 0020, written with
+      `docker_daemon` before the first container exists; `RunOut.adapter_image`);
+      `GET /api/adapters` shows `image` and the effective `image_digest`; `settings_summary`
+      lists the container adapters as `pinned`/`unpinned` in `GET /api/deployment`.
+      `validate_runtime()` refuses a malformed entry, a repeated or unknown adapter name or a
+      builtin (`echo`) in every environment; `validate_manifests.py` and `problems()` refuse a
+      bad manifest digest. Decisions: the pin comes from the install's configuration as well as
+      the manifest, because the digests exist only after the release run built the images
+      (writing them into `adapter.yaml` would be a workflow edit — owner); a tag stays allowed
+      when nothing is pinned (a self-hoster's `make build` images have no digest to name); the
+      API's `image` stays the manifest's tag and the digest is its own field. Tests:
+      `test_docker_runner` (6), `test_settings` (10), `test_adapter_registry` (4: manifest
+      digest, CI validator, adapter list with and without a pin), `test_deployment`,
+      `test_migrations` (0020 up/down), `test_target_credentials` (the run row and
+      `RunOut.adapter_image`); the 0016 migration test inserts its run with SQL, because the ORM
+      model now names a column a 0015 install lacks. Locally on PostgreSQL 16: api suite 945
+      passed, 5 skipped, the 2 `test_db_roles` password-auth tests failed as they do without
+      password auth; `ruff check`, `ruff format --check`, `mypy`, `validate_manifests.py` clean.
+      Docs: `deploy/README.md` "Pinning adapter images by digest", `deploy/.env.example`. Next in
+      sprint 12: SSO/SCIM, multi-node adapter runners, production promotion (no spec yet;
+      SSO/SCIM and promotion need the owner's servers and accounts).
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 

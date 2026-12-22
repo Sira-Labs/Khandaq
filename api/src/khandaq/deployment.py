@@ -57,7 +57,19 @@ def settings_summary(settings: Settings) -> dict:
         "mappings": {"versions": table["versions"], "overlay": table["overlay"]},
         "adapter_runtime": settings.adapter_runtime,
         "credentials_enabled": bool(settings.credential_key),
+        "adapter_images": _adapter_images(settings),
     }
+
+
+def _adapter_images(settings: Settings) -> dict:
+    """Container adapters split by whether an image digest is pinned for them (spec 058)."""
+    from .adapters.registry import all_manifests
+
+    pins = settings.adapter_digest_map()
+    container = [m for m in all_manifests() if not m.builtin]
+    pinned = sorted(m.name for m in container if pins.get(m.name) or m.image_digest)
+    unpinned = sorted(m.name for m in container if not (pins.get(m.name) or m.image_digest))
+    return {"pinned": pinned, "unpinned": unpinned}
 
 
 def worker_id() -> str:

@@ -84,6 +84,27 @@ dataset an `.npz` with the arrays `x` and `y`. The run's container has no networ
 host needs the image `ghcr.io/sira-labs/khandaq-adapter-art:1.20.1` (`make build` in
 `adapters/art/`), as for the other adapters.
 
+## Pinning adapter images by digest (spec 058)
+
+Adapter containers are started from the image reference the adapter's manifest names — a tag. A
+tag is a pointer that can move; a digest is the content. An installation pins the images a release
+built with `KHANDAQ_ADAPTER_DIGESTS` on the **api and the worker**:
+
+```
+KHANDAQ_ADAPTER_DIGESTS=garak=sha256:…,mcp-scanner=sha256:…
+```
+
+Read the digest of a published image with
+`docker buildx imagetools inspect ghcr.io/sira-labs/khandaq-adapter-garak:0.17.0`. Each entry
+makes every run of that adapter start `repo@sha256:<digest>` in `docker create`: Docker pulls and
+starts an image only if its content hashes to that digest and refuses anything else — there is no
+fallback to the tag. An entry wins over the `image_digest` of the adapter's manifest
+(`adapters/<tool>/adapter.yaml`). A malformed entry, a name this build does not know or the
+built-in `echo` stop the api and the worker from starting, in every environment. `GET
+/api/adapters` shows each adapter's `image` and its effective `image_digest`, `GET /api/deployment`
+lists the container adapters as `pinned` or `unpinned`, and every container run records the
+reference it was started from in `adapter_image`. Without a pin an adapter runs by tag, as before.
+
 ## Campaigns and alerts (specs 016, 017)
 
 The worker re-runs campaigns on their interval (never more often than

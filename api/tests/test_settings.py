@@ -245,3 +245,31 @@ def test_the_api_token_ttl_has_a_default_and_bounds(monkeypatch):
     for bad in (0, 366, -1):
         with pytest.raises(ValueError):
             Settings(api_token_ttl_days=bad)
+
+
+def test_adapter_digests_parse_into_a_map():
+    # Spec 058: the operator pins the adapter image digests of a release.
+    digest = "sha256:" + "ab" * 32
+    s = Settings(adapter_digests=f" garak={digest} , mcp-scanner={digest}")
+    assert s.adapter_digest_map() == {"garak": digest, "mcp-scanner": digest}
+    assert Settings().adapter_digest_map() == {}
+    s.validate_runtime()  # dev with valid entries: nothing to fix
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "garak",
+        "garak=",
+        "garak=sha256:abc",
+        "garak=" + "ab" * 32,
+        "garak=sha256:" + "AB" * 32,
+        "garak=sha256:" + "ab" * 31,
+        "garak=sha256:" + "ab" * 32 + ",unknown=sha256:" + "cd" * 32,
+        "echo=sha256:" + "ab" * 32,  # a builtin has no image to pin
+        "garak=sha256:" + "ab" * 32 + ",garak=sha256:" + "cd" * 32,
+    ],
+)
+def test_a_malformed_or_unknown_adapter_digest_entry_is_refused(value):
+    with pytest.raises(RuntimeError):
+        Settings(adapter_digests=value).validate_runtime()

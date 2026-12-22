@@ -773,8 +773,10 @@ def _execute(
         credential = target_credentials.load_for_run(session, run, target, settings)
         active = runner or get_runner(manifest, settings)
         if isinstance(active, DockerRunner):
-            # Before the first container exists: recovery must know on which daemon to look.
+            # Before the first container exists: recovery must know on which daemon to look, and
+            # the record says which image reference the run was started from (specs 032, 058).
             run.docker_daemon = daemon_id(active.cli)
+            run.adapter_image = active.image_ref()
             session.commit()
         if not still_held():
             # The hold's backend is gone, so recovery may take the run at any moment and let the

@@ -8,6 +8,7 @@ container image. Exits non-zero if any manifest is invalid.
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -39,6 +40,13 @@ def validate_manifest(data: dict) -> list[str]:
             problems.append(f"severity_table maps to unknown severities: {bad}")
     if not data.get("builtin") and not data.get("image"):
         problems.append("a container image is required (or set builtin: true)")
+    digest = data.get("image_digest")
+    if digest is not None and (
+        not isinstance(digest, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None
+    ):
+        problems.append(
+            "image_digest must be sha256: followed by 64 lowercase hex digits (spec 058)"
+        )
     inputs = data.get("inputs") or []
     if not isinstance(inputs, list) or not all(isinstance(name, str) for name in inputs):
         problems.append("inputs must be a list of names")

@@ -618,14 +618,20 @@ def test_0016_allows_a_guardrail_alert_and_keeps_the_campaign_alerts():
         )
         s.add(campaign)
         s.flush()
-        run = m.Run(engagement_id=engagement.id, adapter="guardrail-replay", state="succeeded")
-        s.add(run)
-        s.flush()
-        diff = m.CampaignDiff(campaign_id=campaign.id, run_id=run.id, baseline=False)
+        # Inserted without the ORM: a spec 045 install has none of the columns added afterwards
+        # (docker_daemon, adapter_image), which the model now names.
+        run_id = s.execute(
+            text(
+                "INSERT INTO runs (id, engagement_id, adapter, state) "
+                "VALUES ('run_mig016', :e, 'guardrail-replay', 'succeeded') RETURNING id"
+            ),
+            {"e": engagement.id},
+        ).scalar_one()
+        diff = m.CampaignDiff(campaign_id=campaign.id, run_id=run_id, baseline=False)
         s.add(diff)
         s.flush()
         row = m.GuardrailRun(
-            run_id=run.id,
+            run_id=run_id,
             engagement_id=engagement.id,
             target_id=target.id,
             corpus_sha256="sha256:" + "0" * 64,
@@ -641,7 +647,7 @@ def test_0016_allows_a_guardrail_alert_and_keeps_the_campaign_alerts():
             "engagement_id": engagement.id,
             "campaign_id": campaign.id,
             "diff_id": diff.id,
-            "run_id": run.id,
+            "run_id": run_id,
         }
 
     migrate.upgrade(url=TEST_URL)
@@ -1075,5 +1081,31 @@ def test_0019_gives_existing_tokens_an_expiry():
 
     migrate.downgrade(url=TEST_URL, revision="0018_incident_detections")
     assert "expires_at" not in {c["name"] for c in inspect(eng).get_columns("api_tokens")}
+    migrate.upgrade(url=TEST_URL)
+    eng.dispose()
+
+
+# --- 0020: a run's adapter image (spec 058) -----------------------------------------------------
+
+
+def test_0020_adds_the_adapter_image_column_an_upgraded_install_lacks():
+    """An install at 0019 has runs without adapter_image; 0020 adds the nullable column and its
+    downgrade drops it again."""
+    from khandaq import migrate
+
+    eng = create_engine(TEST_URL, future=True)
+    with eng.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+    migrate.upgrade(url=TEST_URL)
+    migrate.downgrade(url=TEST_URL, revision="0019_api_token_expiry")
+    assert "adapter_image" not in {c["name"] for c in inspect(eng).get_columns("runs")}
+
+    migrate.upgrade(url=TEST_URL)
+    columns = {c["name"]: c for c in inspect(eng).get_columns("runs")}
+    assert columns["adapter_image"]["nullable"] is True
+
+    migrate.downgrade(url=TEST_URL, revision="0019_api_token_expiry")
+    assert "adapter_image" not in {c["name"] for c in inspect(eng).get_columns("runs")}
     migrate.upgrade(url=TEST_URL)
     eng.dispose()

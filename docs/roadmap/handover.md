@@ -185,14 +185,17 @@ feature is off until the key is set on the api and the worker.
   spec 032** (2026-11-16); the PR waits for the owner's sign-off (ADR-0018).
 - Findings view grouped by probe family in the console: **done** as spec 057 (2026-12-22) — a
   `group by probe family` checkbox on the Findings page.
-- Digest-pinned adapter images (pin by sha256, not just tag).
+- Digest-pinned adapter images (pin by sha256, not just tag): **done** as spec 058 (2026-12-22) —
+  `KHANDAQ_ADAPTER_DIGESTS` or the manifest's `image_digest` makes a run start `repo@sha256:…` and
+  records it in `runs.adapter_image`; `GET /api/adapters` and `GET /api/deployment` show the pin.
+  Unpinned adapters still run by tag, so an install should set the variable for every adapter.
 - Auto staging deploy after merge.
 - An operator guide.
 
 **Further out (R2/R3 forecast):** ART on a Docker host end to end (spec 035 is done, 2026-11-23, but
 its image has not run in a real container yet); more estimators and ART's other families; supply chain
 (ModelScan and ModelAudit on a Docker host; the console prepares and starts offline runs since specs 038 and 039; ModelAudit is the second scanner since spec 040 and the API compares the two since spec 041, the console shows it since spec 042 and the exported report carries it since spec 043; the engagement's AI-BOM is an export in CycloneDX 1.7 JSON since spec 044); the guardrail-regression harness is in since spec 045 (the console view in spec 046, the report section in spec 047, an alert on a worsened replay in spec 048); IR/forensics trace import is in the API since spec 049 (an OTel GenAI or Langfuse export imported into an engagement and read as an incident timeline beside its findings) and shown in the console since spec 050;
-findings → detections is in the API since spec 053 (a canonical finding linked to an imported span by a member) and in the console since spec 054 (the list, a finding filter, the record form and Remove, and a finding's detections in its drawer); API tokens expire since spec 055 (every token carries `expires_at`, 90 days by default or `ttl_days` 1–365 at creation, `KHANDAQ_API_TOKEN_TTL_DAYS`, an expired token is refused 401 like a revoked one, and migration 0019 backfills existing tokens with 90 days from their creation); SSO/SCIM and multi-node adapter runners for production.
+findings → detections is in the API since spec 053 (a canonical finding linked to an imported span by a member) and in the console since spec 054 (the list, a finding filter, the record form and Remove, and a finding's detections in its drawer); API tokens expire since spec 055 (every token carries `expires_at`, 90 days by default or `ttl_days` 1–365 at creation, `KHANDAQ_API_TOKEN_TTL_DAYS`, an expired token is refused 401 like a revoked one, and migration 0019 backfills existing tokens with 90 days from their creation); adapter images can be pinned by digest since spec 058 (`KHANDAQ_ADAPTER_DIGESTS`, recorded in `runs.adapter_image`); SSO/SCIM and multi-node adapter runners for production.
 
 ## 8. Open decisions owed to the owner
 

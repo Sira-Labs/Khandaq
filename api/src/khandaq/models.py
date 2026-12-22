@@ -236,6 +236,9 @@ class Run(Base):
     reject_reason: Mapped[str | None] = mapped_column(Text)
     # The Docker daemon a container run's objects are on (spec 032); set before any is created.
     docker_daemon: Mapped[str | None] = mapped_column(Text)
+    # The image reference the run was started from (spec 058): the tag reference, or
+    # `repo@sha256:<digest>` when the image is pinned.
+    adapter_image: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[dt.datetime] = _created_at()

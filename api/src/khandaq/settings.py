@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .adapters.manifest import valid_digest
 from .evidence_crypto import MIN_KEY_CHARS
 from .evidence_store import parse_store_url
 from .smtp import TLS_SCHEMES, SmtpTarget, parse_smtp_url
@@ -90,6 +91,10 @@ class Settings(BaseSettings):
     sigstore: str = "off"
     adapter_runtime: str = "docker-socket"
     adapter_registry: str = "ghcr.io/sira-labs"
+    # Digest pins for adapter images (spec 058): `name=sha256:<64 hex>`, comma-separated. An
+    # operator pins the images a release built; an entry wins over the adapter's manifest.
+    # validate_runtime() refuses a malformed or unknown entry in every environment.
+    adapter_digests: str = ""
     # Container runs (spec 012, ADR-0009). The forwarder runs from an image with Python 3 — the
     # deployment's own API image; without it, container runs are refused.
     forwarder_image: str = ""
@@ -129,6 +134,48 @@ class Settings(BaseSettings):
     def alert_email_recipients(self) -> list[str]:
         return [a.strip() for a in self.alert_email_to.split(",") if a.strip()]
 
+    def adapter_digest_map(self) -> dict[str, str]:
+        """The operator's digest pins (spec 058), parsed into ``{adapter: "sha256:..."}``.
+
+        Raises RuntimeError on an entry that is not ``name=sha256:<64 lowercase hex>`` or names
+        an adapter twice — a typo must not leave an adapter silently unpinned."""
+        pins: dict[str, str] = {}
+        for raw in self.adapter_digests.split(","):
+            entry = raw.strip()
+            if not entry:
+                continue
+            name, sep, digest = entry.partition("=")
+            name, digest = name.strip(), digest.strip()
+            if not sep or not name or not valid_digest(digest):
+                raise RuntimeError(
+                    "KHANDAQ_ADAPTER_DIGESTS entries must be <adapter>=sha256:<64 lowercase hex "
+                    f"digits>; got {entry!r}"
+                )
+            if name in pins:
+                raise RuntimeError(f"KHANDAQ_ADAPTER_DIGESTS names {name!r} twice")
+            pins[name] = digest
+        return pins
+
+    def _check_adapter_digests(self) -> None:
+        """Digest pins that are wrong in any environment (spec 058): malformed, or naming an
+        adapter this build does not know, or a builtin that has no image to pin."""
+        pins = self.adapter_digest_map()
+        if not pins:
+            return
+        from .adapters.registry import get_manifest
+
+        for name in pins:
+            manifest = get_manifest(name)
+            if manifest is None:
+                raise RuntimeError(
+                    f"KHANDAQ_ADAPTER_DIGESTS names adapter {name!r}, "
+                    "which this build does not know"
+                )
+            if manifest.builtin:
+                raise RuntimeError(
+                    f"KHANDAQ_ADAPTER_DIGESTS names builtin adapter {name!r}, which has no image"
+                )
+
     # A deployment overlay for the framework mapping table (spec 021): a khandaq.mappings/1 JSON
     # file adding rules and frameworks such as an internal control catalogue. Empty = built-in only.
     mappings_path: str = ""
@@ -150,6 +197,7 @@ class Settings(BaseSettings):
 
         load_overlay(self.mappings_path)
         smtp_target = self._check_email_alerts()
+        self._check_adapter_digests()
         if not self.is_prod:
             return
         problems: list[str] = []

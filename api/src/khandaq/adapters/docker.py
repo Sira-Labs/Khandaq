@@ -67,6 +67,16 @@ class RunnerError(Exception):
     """The run could not be executed or its output is not trustworthy; the message is recorded."""
 
 
+def image_reference(image: str, digest: str | None) -> str:
+    """The image reference a run starts (spec 058): ``repo@sha256:<digest>`` when a digest is
+    pinned, else ``image`` as it is. An image that already carries ``@`` is kept as it is."""
+    if not digest or "@" in image:
+        return image
+    slash, colon = image.rfind("/"), image.rfind(":")
+    repo = image[:colon] if colon > slash else image
+    return f"{repo}@{digest}"
+
+
 @dataclass(frozen=True)
 class CliResult:
     returncode: int
@@ -412,6 +422,17 @@ class DockerRunner:
 
     # --- pieces, exposed for tests --------------------------------------------------------------
 
+    def image_ref(self) -> str:
+        """The reference this runner starts (spec 058): the adapter's image, pinned to a digest
+        when one is configured — KHANDAQ_ADAPTER_DIGESTS wins over the manifest's image_digest —
+        else its tag reference."""
+        if not self.manifest.image:
+            raise RunnerError(f"adapter {self.manifest.name} has no image")
+        digest = (
+            self.settings.adapter_digest_map().get(self.manifest.name) or self.manifest.image_digest
+        )
+        return image_reference(self.manifest.image, digest)
+
     def endpoint(self, request: dict) -> tuple[str, int, str]:
         """(host, port, address): the one endpoint this run may reach, resolved and checked."""
         target = request["target"]
@@ -544,7 +565,7 @@ class DockerRunner:
             # the CLI reads itself, so it never appears on a command line visible in `ps`.
             "--env-file",
             env_file,
-            self.manifest.image,
+            self.image_ref(),
         ]
 
     # --- execution --------------------------------------------------------------------------------
@@ -700,7 +721,7 @@ class DockerRunner:
             "HOME=/tmp",
             "--env-file",
             env_file,
-            self.manifest.image,
+            self.image_ref(),
         ]
 
     def _run_offline(self, request: dict, inputs: dict[str, bytes]) -> dict:

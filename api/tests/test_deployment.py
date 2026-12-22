@@ -165,3 +165,16 @@ def test_a_malformed_store_url_is_summarised_not_raised():
 
     summary = settings_summary(Settings(object_store_url="ftp://nope"))
     assert summary["evidence"]["store"] == "invalid" and summary["evidence"]["bucket"] is None
+
+
+def test_the_summary_lists_pinned_and_unpinned_adapters():
+    from khandaq.deployment import settings_summary
+    from khandaq.settings import Settings
+
+    digest = "sha256:" + "ab" * 32
+    summary = settings_summary(Settings(adapter_digests="garak=" + digest))
+    assert summary["adapter_images"] == {
+        "pinned": ["garak"],
+        "unpinned": ["art", "guardrail-replay", "mcp-scanner", "modelaudit", "modelscan"],
+    }
+    assert settings_summary(Settings())["adapter_images"]["pinned"] == []
