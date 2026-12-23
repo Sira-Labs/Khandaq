@@ -25,6 +25,7 @@ from .routers import (
     detections,
     engagements,
     evidence,
+    findings,
     ledger,
     reports,
     runs,
@@ -72,6 +73,7 @@ def create_app() -> FastAPI:
     app.include_router(ledger.router)
     app.include_router(evidence.router)
     app.include_router(runs.router)
+    app.include_router(findings.router)
     app.include_router(reports.router)
     app.include_router(bom.router)
     app.include_router(campaigns.router)

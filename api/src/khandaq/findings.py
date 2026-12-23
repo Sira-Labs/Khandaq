@@ -1,0 +1,90 @@
+"""Finding triage: an analyst sets a canonical finding's status (spec 060).
+
+The status is the analyst's judgement about a finding, not something a run produced: only the
+`status` column changes, never the finding's body, fingerprint, severity or `canonical` flag.
+Every change is written to the audit log, with the status before and after, in the caller's
+transaction.
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import audit
+from .models import Engagement, Finding, User
+
+#: The statuses a finding can have, in the order it usually moves through them. They are the
+#: values the `ck_findings_status` constraint admits (spec 001) and the AI-BOM maps (spec 044).
+STATUSES: tuple[str, ...] = ("open", "triaged", "accepted_risk", "fixed", "false_positive")
+TRIAGE_ACTION = "finding.triaged"
+NOTE_MAX = 500
+
+
+class TriageError(Exception):
+    """A triage the API refuses, with the HTTP status it answers."""
+
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+
+
+def clean_note(note: str | None) -> str | None:
+    """The reason given for a change: trimmed, absent when blank. Raises ``ValueError`` for a
+    note the audit log should not hold (over-long, or with a NUL Postgres would refuse)."""
+    if note is None:
+        return None
+    note = note.strip()
+    if not note:
+        return None
+    if "\x00" in note:
+        raise ValueError("the note must not contain a NUL character")
+    if len(note) > NOTE_MAX:
+        raise ValueError(f"the note is at most {NOTE_MAX} characters")
+    return note
+
+
+def triage(
+    session: Session,
+    engagement_id: str,
+    actor: User,
+    *,
+    finding_id: str,
+    status: str,
+    note: str | None = None,
+) -> Finding:
+    """Set ``finding_id``'s status and audit the change. Commits nothing: the caller does.
+
+    The engagement and the finding are locked, so a concurrent close or a second triage is
+    ordered against this one and the audit entry's ``before`` is the status really replaced.
+    """
+    if status not in STATUSES:
+        raise TriageError(422, f"status must be one of: {', '.join(STATUSES)}")
+    engagement = session.execute(
+        select(Engagement).where(Engagement.id == engagement_id).with_for_update()
+    ).scalar_one()
+    session.refresh(engagement)  # it may have been closed while this request waited
+    if engagement.state == "closed":
+        raise TriageError(409, "the engagement is closed: its findings take no new status")
+    finding = session.execute(
+        select(Finding)
+        .where(Finding.id == finding_id, Finding.engagement_id == engagement_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if finding is None:
+        raise TriageError(404, "finding not found in this engagement")
+    if not finding.canonical:
+        raise TriageError(
+            409, f"this finding is a duplicate: triage its canonical finding {finding.dedup_of}"
+        )
+    before = finding.status
+    if before == status:
+        return finding  # nothing changes, so nothing is audited
+    finding.status = status
+    detail: dict[str, str] = {"finding_id": finding.id, "before": before, "after": status}
+    if note is not None:
+        detail["note"] = note
+    audit.record(
+        session, action=TRIAGE_ACTION, actor=actor, engagement_id=engagement_id, detail=detail
+    )
+    return finding

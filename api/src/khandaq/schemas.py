@@ -5,7 +5,9 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .findings import STATUSES, clean_note
 
 TargetType = Literal["llm_endpoint", "agent", "mcp_server", "model_artifact", "dataset"]
 
@@ -146,6 +148,25 @@ class FindingOut(BaseModel):
     mappings: list[dict[str, Any]] = Field(default_factory=list)
     evidence: list[str] = Field(default_factory=list)
     also_found_by: list[str] = Field(default_factory=list)
+
+
+class FindingTriage(BaseModel):
+    """A triage decision: the status an analyst gives a finding, and why (spec 060)."""
+
+    status: str
+    note: str | None = None
+
+    @field_validator("status")
+    @classmethod
+    def _known_status(cls, value: str) -> str:
+        if value not in STATUSES:
+            raise ValueError(f"must be one of: {', '.join(STATUSES)}")
+        return value
+
+    @field_validator("note")
+    @classmethod
+    def _clean_note(cls, value: str | None) -> str | None:
+        return clean_note(value)
 
 
 class ScannerRunOut(BaseModel):

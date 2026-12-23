@@ -89,7 +89,7 @@ The heart of the model. Sketch (SARIF-superset; illustrative, not final — the 
     "evidence": [ "ev_a1", "ev_a2" ],   // ids into the evidence ledger
     "dedup_of": null,                   // set on the duplicates that collapse into a canonical one
     "first_seen_run": "run_93c1",
-    "status": "open"                    // open|triaged|accepted-risk|fixed|false-positive
+    "status": "open"                    // open|triaged|accepted_risk|fixed|false_positive
   }
 }
 ```
