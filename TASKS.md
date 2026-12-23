@@ -1161,6 +1161,23 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       variable), every route named exists in `api/src/khandaq/routers/`, and the local links
       resolve. Next in sprint 12: SSO/SCIM, multi-node adapter runners, production promotion
       (no spec yet).
+- [x] S12-6 — spec 060 finding triage in the API (nightly run of 2026-12-23, UTC):
+      `PATCH /api/engagements/{id}/findings/{finding_id}` with `{status, note?}` sets a
+      canonical finding's status (roles `owner`, `analyst`, doc 04), and the inbox takes
+      `?status=`. It closes the operator guide's gap "no finding triage" for the API; the
+      console control is spec 061. No migration: the column and its check constraint exist
+      since spec 001. Decisions: the statuses are the stored ones (`accepted_risk`,
+      `false_positive`, as `ck_findings_status` and the AI-BOM have them) and doc 02, which
+      showed hyphens, is corrected rather than the schema migrated; any status can follow any
+      other, because triage is a judgement that may be revised and the audit log holds the
+      history; each change writes `finding.triaged` with `before` and `after` in the same
+      transaction, and setting the status a finding already has writes nothing; the note is
+      the reason for the change and lives in the audit detail only (no column, returned by no
+      route); only the canonical finding is triaged, a duplicate answers 409 naming it; a
+      closed engagement takes no triage (409), like its scope; engagement and finding are
+      locked, so a concurrent close or a second triage is ordered and `before` is the status
+      really replaced; only `status` changes, never body, fingerprint, severity or
+      `canonical`. Next: spec 061 the triage control in the console's findings inbox.
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 

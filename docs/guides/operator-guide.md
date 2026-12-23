@@ -299,8 +299,10 @@ Recorded so nobody hunts for a button that does not exist:
 
 - **No member-management route** — engagement creator = `owner`; org admins act as owners; further
   members and org roles are set with the SQL in section 1.
-- **No finding triage** — a finding has a `status` field (default `open`), but no route or console
-  control changes it; there is no assignment or comment on a finding.
+- **Finding triage is API-only** — an `analyst` or `owner` sets a finding's status with
+  `PATCH /api/engagements/{id}/findings/{finding_id}` (`{"status": "fixed", "note": "…"}`; the
+  statuses are `open`, `triaged`, `accepted_risk`, `fixed`, `false_positive`; spec 060). The
+  console has no control for it yet, and there is no assignment or comment on a finding.
 - **`GET /api/deployment` reports `adapter_runtime`**, and only `docker-socket` (shape A) is wired:
   the worker launches adapter containers on the host Docker socket. A dedicated runner host (shape
   B), SSO/SCIM and multi-node runners are still open (Sprint 12).
