@@ -32,7 +32,8 @@ export says what is still open, and the owner can see later who decided what.
   admin acts as owner). Body `{status, note?}`:
   - `status` — one of the five. Anything else → 422.
   - `note` — optional; trimmed; blank counts as absent; at most 500 characters and no NUL,
-    otherwise 422. It is the reason for the change and is stored in the audit entry only.
+    otherwise 422. It is the reason for the change and is stored in the audit entry only,
+    where the engagement's owners read it.
   - 200: the finding as the inbox returns it (`FindingOut`), with the new status.
   - 404: no such finding in this engagement (also for a finding of another engagement).
   - 409: the finding is a duplicate (`canonical` false): the answer names the canonical
@@ -61,7 +62,8 @@ export says what is still open, and the owner can see later who decided what.
    `accepted-risk` or `false-positive` is an unknown status (422), not an alias.
 7. **Invariants.** The change is made under a row lock, so two analysts' changes are audited
    in the order they applied, each with the status it really replaced. The note is the
-   analyst's text: it is stored in the audit detail and returned to nobody by this route.
+   analyst's text: it is stored in the audit detail only. No finding response carries it; it is
+   read where the audit log is read (`GET …/audit`, the engagement's owners and org admins).
 
 ## Acceptance criteria
 
@@ -89,7 +91,8 @@ Integration (`api/tests/test_finding_triage.py`, Postgres, synthetic findings):
 `test_another_engagements_finding_is_not_found`, `test_triage_changes_only_the_status`,
 `test_the_report_shows_the_status`,
 `test_the_statuses_are_the_ones_the_schema_and_the_bom_know`.
-Security: the role test; the "writes nothing" test; the note is never in a response.
+Security: the role test; the "writes nothing" test; the note is in no finding response
+(it is in the audit log, which owners read).
 
 ## Out of scope
 

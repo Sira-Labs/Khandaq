@@ -161,6 +161,12 @@ def test_an_analyst_sets_each_status_and_it_is_audited(env):
         "after": "false_positive",
         "note": "the tool matched a comment",
     }
+    # The owner reads it where the audit log is read; the analyst's role does not reach that.
+    audit = client.get(f"/api/engagements/{eng}/audit", headers=OWNER)
+    assert audit.status_code == 200
+    noted = [a["detail"] for a in audit.json() if a["detail"].get("note")]
+    assert [d["note"] for d in noted] == ["the tool matched a comment"]
+    assert client.get(f"/api/engagements/{eng}/audit", headers=analyst).status_code == 403
     # A blank note is no note.
     assert _triage(client, eng, finding, "open", note="   ").status_code == 200
     assert "note" not in _audits(db, eng)[-1]

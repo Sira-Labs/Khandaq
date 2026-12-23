@@ -1172,8 +1172,9 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       other, because triage is a judgement that may be revised and the audit log holds the
       history; each change writes `finding.triaged` with `before` and `after` in the same
       transaction, and setting the status a finding already has writes nothing; the note is
-      the reason for the change and lives in the audit detail only (no column, returned by no
-      route); only the canonical finding is triaged, a duplicate answers 409 naming it; a
+      the reason for the change and lives in the audit detail only (no column): finding
+      responses do not carry it, and it is read where the audit log is read, by the
+      engagement's owners through `GET …/audit` (review of #135); only the canonical finding is triaged, a duplicate answers 409 naming it; a
       closed engagement takes no triage (409), like its scope; engagement and finding are
       locked, so a concurrent close or a second triage is ordered and `before` is the status
       really replaced; only `status` changes, never body, fingerprint, severity or
