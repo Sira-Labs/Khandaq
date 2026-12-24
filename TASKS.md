@@ -1178,7 +1178,11 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       closed engagement takes no triage (409), like its scope; engagement and finding are
       locked, so a concurrent close or a second triage is ordered and `before` is the status
       really replaced; only `status` changes, never body, fingerprint, severity or
-      `canonical`. Next: spec 061 the triage control in the console's findings inbox.
+      `canonical`; what the status and the note may hold is checked by the triage service
+      with fixed messages, not by the request model, because a validation error repeats the
+      rejected text and text with an unpaired surrogate can be neither stored in JSONB nor
+      encoded into a response (a 500 before; review of #135). Next: spec 061 the triage
+      control in the console's findings inbox.
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 

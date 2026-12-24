@@ -5,9 +5,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
-from .findings import STATUSES, clean_note
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 TargetType = Literal["llm_endpoint", "agent", "mcp_server", "model_artifact", "dataset"]
 
@@ -151,22 +149,14 @@ class FindingOut(BaseModel):
 
 
 class FindingTriage(BaseModel):
-    """A triage decision: the status an analyst gives a finding, and why (spec 060)."""
+    """A triage decision: the status an analyst gives a finding, and why (spec 060).
+
+    Only the types are checked here. What the strings may hold is checked by the triage
+    service, whose refusals carry a fixed message: a validation error of this model would echo
+    the rejected text, and text with an unpaired surrogate cannot be encoded into a response."""
 
     status: str
     note: str | None = None
-
-    @field_validator("status")
-    @classmethod
-    def _known_status(cls, value: str) -> str:
-        if value not in STATUSES:
-            raise ValueError(f"must be one of: {', '.join(STATUSES)}")
-        return value
-
-    @field_validator("note")
-    @classmethod
-    def _clean_note(cls, value: str | None) -> str | None:
-        return clean_note(value)
 
 
 class ScannerRunOut(BaseModel):

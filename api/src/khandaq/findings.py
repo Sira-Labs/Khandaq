@@ -30,15 +30,17 @@ class TriageError(Exception):
 
 
 def clean_note(note: str | None) -> str | None:
-    """The reason given for a change: trimmed, absent when blank. Raises ``ValueError`` for a
-    note the audit log should not hold (over-long, or with a NUL Postgres would refuse)."""
+    """The reason given for a change: trimmed, absent when blank. Raises ``ValueError``, with a
+    message that never repeats the note, for one the audit log cannot hold."""
     if note is None:
         return None
     note = note.strip()
     if not note:
         return None
-    if "\x00" in note:
-        raise ValueError("the note must not contain a NUL character")
+    # Postgres takes neither in a JSONB string; an unpaired surrogate also cannot be encoded
+    # into a response, so the refusal never repeats the note.
+    if "\x00" in note or any("\ud800" <= ch <= "\udfff" for ch in note):
+        raise ValueError("the note must not contain a NUL character or an unpaired surrogate")
     if len(note) > NOTE_MAX:
         raise ValueError(f"the note is at most {NOTE_MAX} characters")
     return note
@@ -60,6 +62,10 @@ def triage(
     """
     if status not in STATUSES:
         raise TriageError(422, f"status must be one of: {', '.join(STATUSES)}")
+    try:
+        note = clean_note(note)
+    except ValueError as exc:
+        raise TriageError(422, str(exc)) from None
     engagement = session.execute(
         select(Engagement).where(Engagement.id == engagement_id).with_for_update()
     ).scalar_one()

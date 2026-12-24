@@ -236,6 +236,33 @@ def test_what_is_refused_writes_nothing(env, body):
     assert _state(db, eng) == before
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"status":"fixed","note":"a\\ud800b"}',  # an unpaired surrogate, as a JSON escape
+        b'{"status":"fixed","note":"\\udfff"}',
+        b'{"status":"fixed\\ud800"}',
+        b'{"status":"\\ud800","note":"fine"}',
+    ],
+)
+def test_text_that_cannot_be_stored_is_a_422_and_never_a_500(env, raw):
+    """PR #135 review: Postgres refuses an unpaired surrogate in JSONB, and a response that
+    repeated it could not be encoded."""
+    client, db = env
+    eng = _engagement(client, "triage: surrogate")
+    finding = _finding(db, eng, "a finding")
+    before = _state(db, eng)
+    r = client.patch(
+        f"/api/engagements/{eng}/findings/{finding}",
+        content=raw,
+        headers={**OWNER, "Content-Type": "application/json"},
+    )
+    assert r.status_code == 422, r.text
+    r.content.decode("utf-8")  # a body that is valid UTF-8
+    assert "\\ud800" not in r.text and "\ud800" not in r.text
+    assert _state(db, eng) == before
+
+
 def test_another_engagements_finding_is_not_found(env):
     client, db = env
     eng = _engagement(client, "triage: mine")

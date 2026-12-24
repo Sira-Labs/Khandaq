@@ -31,8 +31,8 @@ export says what is still open, and the owner can see later who decided what.
 - **`PATCH /api/engagements/{id}/findings/{finding_id}`** — roles `owner`, `analyst` (an org
   admin acts as owner). Body `{status, note?}`:
   - `status` — one of the five. Anything else → 422.
-  - `note` — optional; trimmed; blank counts as absent; at most 500 characters and no NUL,
-    otherwise 422. It is the reason for the change and is stored in the audit entry only,
+  - `note` — optional; trimmed; blank counts as absent; at most 500 characters, no NUL and
+    no unpaired surrogate, otherwise 422 with a fixed message that does not repeat the note. It is the reason for the change and is stored in the audit entry only,
     where the engagement's owners read it.
   - 200: the finding as the inbox returns it (`FindingOut`), with the new status.
   - 404: no such finding in this engagement (also for a finding of another engagement).
@@ -72,7 +72,8 @@ export says what is still open, and the owner can see later who decided what.
 - [x] Each change writes one `finding.triaged` entry with `before` and `after` (and the note
       when given); an unchanged status writes none.
 - [x] A viewer, an operator and a non-member are refused (403) and change nothing.
-- [x] An unknown status, an over-long or NUL-holding note → 422; a duplicate, a closed
+- [x] An unknown status, an over-long note, one with a NUL or an unpaired surrogate → 422
+      (never a 500, and the answer does not repeat the text); a duplicate, a closed
       engagement → 409; another engagement's finding → 404. None of them writes anything.
 - [x] `?status=` filters the inbox; an unknown value → 422.
 - [x] Body, fingerprint, severity and `canonical` are unchanged by a triage; the ledger is
@@ -86,7 +87,8 @@ Integration (`api/tests/test_finding_triage.py`, Postgres, synthetic findings):
 `test_an_analyst_sets_each_status_and_it_is_audited`,
 `test_the_same_status_changes_nothing_and_writes_no_entry`,
 `test_only_an_analyst_or_owner_may_triage`,
-`test_what_is_refused_writes_nothing`, `test_a_duplicate_names_its_canonical_finding`,
+`test_what_is_refused_writes_nothing`,
+`test_text_that_cannot_be_stored_is_a_422_and_never_a_500`, `test_a_duplicate_names_its_canonical_finding`,
 `test_a_closed_engagement_takes_no_triage`, `test_the_inbox_filters_by_status`,
 `test_another_engagements_finding_is_not_found`, `test_triage_changes_only_the_status`,
 `test_the_report_shows_the_status`,
