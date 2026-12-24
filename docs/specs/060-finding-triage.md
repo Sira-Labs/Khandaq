@@ -73,8 +73,12 @@ export says what is still open, and the owner can see later who decided what.
    without the inputs (type, place and message of each error). This applies to all routes: the
    defect was not
    particular to triage, and an ordinary validation error reads exactly as before.
-8. **Invariants.** The change is made under a row lock, so two analysts' changes are audited
-   in the order they applied, each with the status it really replaced. The note is the
+8. **Invariants.** The change is made under the engagement's advisory lock
+   (`ledger.lock_engagement`), the one a run takes while it stores its findings and the one
+   closing takes, so two analysts' changes are audited in the order they applied, each with
+   the status it really replaced, and a triage waits for such a run instead of deadlocking
+   with it. Triage takes no row lock on the engagement: a run's new finding needs a key-share
+   lock on that row (review of #135). The note is the
    analyst's text: it is stored in the audit detail only. No finding response carries it; it is
    read where the audit log is read (`GET …/audit`, the engagement's owners and org admins).
 

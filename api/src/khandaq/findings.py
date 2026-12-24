@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import audit
+from .ledger import lock_engagement
 from .models import Engagement, Finding, User
 
 #: The statuses a finding can have, in the order it usually moves through them. They are the
@@ -57,8 +58,12 @@ def triage(
 ) -> Finding:
     """Set ``finding_id``'s status and audit the change. Commits nothing: the caller does.
 
-    The engagement and the finding are locked, so a concurrent close or a second triage is
-    ordered against this one and the audit entry's ``before`` is the status really replaced.
+    Taken under the engagement's advisory lock, the one a run takes while it stores its findings
+    and the one closing takes (``ledger.lock_engagement``): a triage is ordered against a close,
+    against a run that merges into the same finding and against a second triage, so the audit
+    entry's ``before`` is the status really replaced. No row lock on the engagement: a run
+    inserting a finding needs a key-share lock on that row, and holding it here while waiting
+    for a finding the run holds would deadlock the two (PR #135 review).
     """
     if status not in STATUSES:
         raise TriageError(422, f"status must be one of: {', '.join(STATUSES)}")
@@ -66,16 +71,16 @@ def triage(
         note = clean_note(note)
     except ValueError as exc:
         raise TriageError(422, str(exc)) from None
-    engagement = session.execute(
-        select(Engagement).where(Engagement.id == engagement_id).with_for_update()
-    ).scalar_one()
-    session.refresh(engagement)  # it may have been closed while this request waited
+    lock_engagement(session, engagement_id)
+    engagement = session.get(Engagement, engagement_id, populate_existing=True)
+    if engagement is None:
+        raise TriageError(404, "engagement not found")
     if engagement.state == "closed":
         raise TriageError(409, "the engagement is closed: its findings take no new status")
     finding = session.execute(
         select(Finding)
         .where(Finding.id == finding_id, Finding.engagement_id == engagement_id)
-        .with_for_update()
+        .execution_options(populate_existing=True)
     ).scalar_one_or_none()
     if finding is None:
         raise TriageError(404, "finding not found in this engagement")

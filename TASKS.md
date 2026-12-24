@@ -1175,9 +1175,11 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       the reason for the change and lives in the audit detail only (no column): finding
       responses do not carry it, and it is read where the audit log is read, by the
       engagement's owners through `GET …/audit` (review of #135); only the canonical finding is triaged, a duplicate answers 409 naming it; a
-      closed engagement takes no triage (409), like its scope; engagement and finding are
-      locked, so a concurrent close or a second triage is ordered and `before` is the status
-      really replaced; only `status` changes, never body, fingerprint, severity or
+      closed engagement takes no triage (409), like its scope; triage runs under the
+      engagement's advisory lock (`lock_engagement`, as ingestion and close do) and takes no
+      row lock on the engagement, so a close, a run storing findings or a second triage is
+      ordered, `before` is the status really replaced, and it cannot deadlock with a run
+      (review of #135); only `status` changes, never body, fingerprint, severity or
       `canonical`; what the status and the note may hold is checked by the triage service
       with fixed messages, not by the request model, because a validation error repeats the
       rejected text and text with an unpaired surrogate can be neither stored in JSONB nor

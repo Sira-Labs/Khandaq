@@ -338,6 +338,56 @@ def test_the_inbox_filters_by_status(env):
         assert _inbox(client, eng, f"?status={unknown}").status_code == 422, unknown
 
 
+def test_a_triage_waits_for_a_run_storing_findings_and_holds_no_engagement_row_lock(env):
+    """PR #135 review: triage and a run that merges into the same finding must not deadlock."""
+    import threading
+
+    from khandaq.ledger import lock_engagement
+
+    client, db = env
+    eng = _engagement(client, "triage: with a run")
+    finding = _finding(db, eng, "a finding")
+    answers: list = []
+
+    # A run storing its findings holds the engagement's advisory lock and has touched the
+    # finding it merges into.
+    with Session(db) as run:
+        lock_engagement(run, eng)
+        run.execute(
+            text("UPDATE findings SET body = body || '{\"merged\": true}'::jsonb WHERE id = :f"),
+            {"f": finding},
+        )
+        triage = threading.Thread(
+            target=lambda: answers.append(_triage(client, eng, finding, "fixed"))
+        )
+        triage.start()
+        triage.join(timeout=1.0)
+        assert triage.is_alive() and not answers  # it waits for the run
+        # While it waits it holds nothing the run needs: the run's insert of a new finding takes
+        # a key-share lock on the engagement row. With a row lock held by the triage this would
+        # be the deadlock; with a short lock timeout it would fail here instead of hanging.
+        run.execute(text("SET LOCAL lock_timeout = '2s'"))
+        run.execute(
+            text(
+                "INSERT INTO findings (id, engagement_id, run_id, fingerprint, canonical, "
+                "severity, body) SELECT 'fnd_inserted_' || :e, engagement_id, run_id, "
+                "'sha256:' || md5(:e), true, 'low', '{}'::jsonb FROM findings WHERE id = :f"
+            ),
+            {"e": eng, "f": finding},
+        )
+        run.commit()
+    triage.join(timeout=10.0)
+    assert not triage.is_alive()
+    assert answers[0].status_code == 200 and answers[0].json()["status"] == "fixed"
+    # The run's merge and the triage both hold: neither overwrote the other.
+    with db.begin() as conn:
+        status, merged = conn.execute(
+            text("SELECT status, body->>'merged' FROM findings WHERE id = :f"), {"f": finding}
+        ).one()
+    assert (status, merged) == ("fixed", "true")
+    assert _audits(db, eng) == [{"finding_id": finding, "before": "open", "after": "fixed"}]
+
+
 def test_triage_changes_only_the_status(env):
     client, db = env
     eng = _engagement(client, "triage: only the status")
