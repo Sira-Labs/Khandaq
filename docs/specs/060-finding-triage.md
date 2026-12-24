@@ -3,7 +3,10 @@
 Sprint 12 follow-up, story S12-6 (the gap "no finding triage" the operator guide records, spec
 059 §5). Depends on: 005 (the findings inbox), 003 (dedup: canonical findings), the audit log
 (doc 04). Packages: `api/src/khandaq/findings.py` (new), `api/src/khandaq/routers/findings.py`
-(new), `api/src/khandaq/routers/runs.py` (the inbox's filter), `api/tests/`, `docs/`. No migration: `findings.status` exists since spec 001. No change
+(new), `api/src/khandaq/routers/runs.py` (the inbox's filter),
+`api/src/khandaq/validation_errors.py`
+(new, app-wide), `api/tests/`, `docs/`. No migration: `findings.status` exists since spec 001.
+No change
 to the scope lock, the evidence ledger, fingerprints or dedup.
 
 ## Goal
@@ -32,7 +35,8 @@ export says what is still open, and the owner can see later who decided what.
   admin acts as owner). Body `{status, note?}`:
   - `status` — one of the five. Anything else → 422.
   - `note` — optional; trimmed; blank counts as absent; at most 500 characters, no NUL and
-    no unpaired surrogate, otherwise 422 with a fixed message that does not repeat the note. It is the reason for the change and is stored in the audit entry only,
+    no unpaired surrogate, otherwise 422 with a fixed message that does not repeat the note. It
+    is the reason for the change and is stored in the audit entry only,
     where the engagement's owners read it.
   - 200: the finding as the inbox returns it (`FindingOut`), with the new status.
   - 404: no such finding in this engagement (also for a finding of another engagement).
@@ -60,7 +64,13 @@ export says what is still open, and the owner can see later who decided what.
 5. **A closed engagement is a record.** Its findings take no new status (409), like its scope.
 6. **One spelling.** The API takes and answers the stored values. A hyphenated
    `accepted-risk` or `false-positive` is an unknown status (422), not an alias.
-7. **Invariants.** The change is made under a row lock, so two analysts' changes are audited
+7. **A malformed request is always told so.** A body the request model refuses (a list for
+   `note`, no `status`) is answered by FastAPI with the rejected input repeated. Text with an
+   unpaired surrogate cannot be encoded into that answer, which made the request a 500. The
+   application now answers every request-validation error itself, with the same body and
+   each unpaired surrogate replaced by U+FFFD. This applies to all routes: the defect was not
+   particular to triage, and an ordinary validation error reads exactly as before.
+8. **Invariants.** The change is made under a row lock, so two analysts' changes are audited
    in the order they applied, each with the status it really replaced. The note is the
    analyst's text: it is stored in the audit detail only. No finding response carries it; it is
    read where the audit log is read (`GET …/audit`, the engagement's owners and org admins).
@@ -88,11 +98,16 @@ Integration (`api/tests/test_finding_triage.py`, Postgres, synthetic findings):
 `test_the_same_status_changes_nothing_and_writes_no_entry`,
 `test_only_an_analyst_or_owner_may_triage`,
 `test_what_is_refused_writes_nothing`,
-`test_text_that_cannot_be_stored_is_a_422_and_never_a_500`, `test_a_duplicate_names_its_canonical_finding`,
+`test_text_that_cannot_be_stored_is_a_422_and_never_a_500` (also the bodies the request
+model refuses), `test_a_duplicate_names_its_canonical_finding`,
 `test_a_closed_engagement_takes_no_triage`, `test_the_inbox_filters_by_status`,
 `test_another_engagements_finding_is_not_found`, `test_triage_changes_only_the_status`,
 `test_the_report_shows_the_status`,
 `test_the_statuses_are_the_ones_the_schema_and_the_bom_know`.
+Unit (`api/tests/test_validation_errors.py`):
+`test_strings_lose_their_unpaired_surrogates_and_nothing_else`,
+`test_a_malformed_request_with_a_surrogate_is_a_422_not_a_500`,
+`test_an_ordinary_validation_error_is_answered_as_before`.
 Security: the role test; the "writes nothing" test; the note is in no finding response
 (it is in the audit log, which owners read).
 

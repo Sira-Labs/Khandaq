@@ -1181,7 +1181,11 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       `canonical`; what the status and the note may hold is checked by the triage service
       with fixed messages, not by the request model, because a validation error repeats the
       rejected text and text with an unpaired surrogate can be neither stored in JSONB nor
-      encoded into a response (a 500 before; review of #135). Next: spec 061 the triage
+      encoded into a response (a 500 before; review of #135); for bodies the request model
+      itself refuses, the application now answers every request-validation error with the
+      default body and each unpaired surrogate replaced by U+FFFD
+      (`validation_errors.py`, all routes: the 500 was reachable on any JSON route, and an
+      ordinary 422 is unchanged; review of #135). Next: spec 061 the triage
       control in the console's findings inbox.
 
 ## Owner / external dependencies (not software; do not block sprints on these)

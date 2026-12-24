@@ -243,6 +243,11 @@ def test_what_is_refused_writes_nothing(env, body):
         b'{"status":"fixed","note":"\\udfff"}',
         b'{"status":"fixed\\ud800"}',
         b'{"status":"\\ud800","note":"fine"}',
+        # Refused by the request model, whose error repeats the input.
+        b'{"status":"fixed","note":["\\ud800"]}',
+        b'{"status":["\\ud800"]}',
+        b'{"note":"\\ud800"}',
+        b'{"\\ud800":"\\udfff","status":7}',
     ],
 )
 def test_text_that_cannot_be_stored_is_a_422_and_never_a_500(env, raw):
@@ -260,6 +265,7 @@ def test_text_that_cannot_be_stored_is_a_422_and_never_a_500(env, raw):
     assert r.status_code == 422, r.text
     r.content.decode("utf-8")  # a body that is valid UTF-8
     assert "\\ud800" not in r.text and "\ud800" not in r.text
+    assert isinstance(r.json()["detail"], str | list)
     assert _state(db, eng) == before
 
 

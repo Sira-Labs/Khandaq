@@ -32,6 +32,7 @@ from .routers import (
     traces,
 )
 from .settings import get_settings
+from .validation_errors import install as install_validation_errors
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("khandaq.api")
@@ -46,6 +47,7 @@ def create_app() -> FastAPI:
         version=__version__,
         description="A command post for authorised AI red-team engagements.",
     )
+    install_validation_errors(app)  # a 422 for a malformed request, whatever text it holds
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
