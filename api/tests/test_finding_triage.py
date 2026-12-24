@@ -248,6 +248,9 @@ def test_what_is_refused_writes_nothing(env, body):
         b'{"status":["\\ud800"]}',
         b'{"note":"\\ud800"}',
         b'{"\\ud800":"\\udfff","status":7}',
+        # A number outside the floats, which a JSON response cannot carry either.
+        b'{"status":1e400,"note":["\\ud800"]}',
+        b'{"status":"fixed","note":NaN}',
     ],
 )
 def test_text_that_cannot_be_stored_is_a_422_and_never_a_500(env, raw):

@@ -68,7 +68,10 @@ export says what is still open, and the owner can see later who decided what.
    `note`, no `status`) is answered by FastAPI with the rejected input repeated. Text with an
    unpaired surrogate cannot be encoded into that answer, which made the request a 500. The
    application now answers every request-validation error itself, with the same body and
-   each unpaired surrogate replaced by U+FFFD. This applies to all routes: the defect was not
+   each unpaired surrogate replaced by U+FFFD. A number a JSON response cannot carry (`1e400`,
+   `NaN`) is written as text; should an input still not be writable, the answer is the 422
+   without the inputs (type, place and message of each error). This applies to all routes: the
+   defect was not
    particular to triage, and an ordinary validation error reads exactly as before.
 8. **Invariants.** The change is made under a row lock, so two analysts' changes are audited
    in the order they applied, each with the status it really replaced. The note is the
@@ -107,6 +110,9 @@ model refuses), `test_a_duplicate_names_its_canonical_finding`,
 Unit (`api/tests/test_validation_errors.py`):
 `test_strings_lose_their_unpaired_surrogates_and_nothing_else`,
 `test_a_malformed_request_with_a_surrogate_is_a_422_not_a_500`,
+`test_non_finite_numbers_become_text_and_finite_ones_stay`,
+`test_a_malformed_request_with_a_number_json_cannot_carry_is_a_422_not_a_500`,
+`test_what_still_cannot_be_written_is_answered_without_the_input`,
 `test_an_ordinary_validation_error_is_answered_as_before`.
 Security: the role test; the "writes nothing" test; the note is in no finding response
 (it is in the audit log, which owners read).

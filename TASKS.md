@@ -1185,7 +1185,10 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       itself refuses, the application now answers every request-validation error with the
       default body and each unpaired surrogate replaced by U+FFFD
       (`validation_errors.py`, all routes: the 500 was reachable on any JSON route, and an
-      ordinary 422 is unchanged; review of #135). Next: spec 061 the triage
+      ordinary 422 is unchanged; review of #135); the same handler writes a non-finite
+      number (`1e400`, `NaN`) as text, and answers the 422 without the inputs should one
+      still not be writable, so the kind of input no longer decides between 422 and 500
+      (review of #135). Next: spec 061 the triage
       control in the console's findings inbox.
 
 ## Owner / external dependencies (not software; do not block sprints on these)

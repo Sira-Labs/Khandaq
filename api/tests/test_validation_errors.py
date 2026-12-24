@@ -39,6 +39,43 @@ def test_strings_lose_their_unpaired_surrogates_and_nothing_else():
     }
 
 
+def test_non_finite_numbers_become_text_and_finite_ones_stay():
+    assert encodable([float("inf"), float("-inf"), 1.5, 0.0, -2, 10**30]) == [
+        "inf",
+        "-inf",
+        1.5,
+        0.0,
+        -2,
+        10**30,
+    ]
+    assert encodable({"x": float("nan")}) == {"x": "nan"}
+
+
+def test_a_malformed_request_with_a_number_json_cannot_carry_is_a_422_not_a_500():
+    for raw in (b'{"name":1e400}', b'{"name":-1e400}', b'{"name":NaN}', b'{"name":[1e400]}'):
+        assert _post(_client(installed=False), raw).status_code == 500  # the defect
+        r = _post(_client(installed=True), raw)
+        assert r.status_code == 422, raw
+        assert r.json()["detail"][0]["type"] == "string_type"
+
+
+def test_what_still_cannot_be_written_is_answered_without_the_input(monkeypatch):
+    """The safety net: whatever a rejected input holds, the answer is a 422."""
+    from khandaq import validation_errors
+
+    monkeypatch.setattr(validation_errors, "encodable", lambda value: value)
+    r = _post(_client(installed=True), b'{"name":1e400,"count":"many"}')
+    assert r.status_code == 422
+    assert r.json()["detail"] == [
+        {"type": "string_type", "loc": ["body", "name"], "msg": "Input should be a valid string"},
+        {
+            "type": "int_parsing",
+            "loc": ["body", "count"],
+            "msg": "Input should be a valid integer, unable to parse string as an integer",
+        },
+    ]
+
+
 def test_a_malformed_request_with_a_surrogate_is_a_422_not_a_500():
     for raw in (b'{"name":["\\ud800"]}', b'{"count":"\\ud800"}', b'{"\\ud800":1}'):
         # The default handler cannot write its answer: this is the defect.

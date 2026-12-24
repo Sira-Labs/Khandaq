@@ -1,14 +1,17 @@
 """A 422 that can always be sent (spec 060, PR #135 review).
 
 FastAPI answers a request that fails validation with the errors pydantic collected, and each
-error repeats the rejected input. JSON can carry an unpaired surrogate (``"\\ud800"``), a string
-that cannot be encoded as UTF-8: with the default handler such a request ended in a 500 while
-the 422 was being written. This handler answers the same body as the default one, with every
-unpaired surrogate replaced by U+FFFD, so a malformed request is always told it is malformed.
+error repeats the rejected input. JSON as Python reads it can carry what a JSON response cannot:
+an unpaired surrogate (``"\\ud800"``), which is not UTF-8, and a number outside the floats
+(``1e400``, ``NaN``), which the response encoder refuses. With the default handler such a
+request ended in a 500 while its 422 was being written. This handler answers the same body as
+the default one, with every unpaired surrogate replaced by U+FFFD and every non-finite number
+written as text, so a malformed request is always told it is malformed.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -21,9 +24,12 @@ _SURROGATE = re.compile("[\\ud800-\\udfff]")
 
 
 def encodable(value: Any) -> Any:
-    """``value`` with every unpaired surrogate in its strings (keys too) replaced by U+FFFD."""
+    """``value`` as a JSON response can carry it: every unpaired surrogate in its strings (keys
+    too) replaced by U+FFFD, every non-finite float as its text (``"inf"``, ``"nan"``)."""
     if isinstance(value, str):
         return _SURROGATE.sub("\N{REPLACEMENT CHARACTER}", value)
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
     if isinstance(value, dict):
         return {encodable(key): encodable(item) for key, item in value.items()}
     if isinstance(value, list | tuple):
@@ -31,10 +37,23 @@ def encodable(value: Any) -> Any:
     return value
 
 
+def _without_input(errors: list[Any]) -> list[dict[str, Any]]:
+    """What each error is and where, without the rejected input or its context."""
+    return [
+        {key: encodable(error[key]) for key in ("type", "loc", "msg") if key in error}
+        for error in errors
+        if isinstance(error, dict)
+    ]
+
+
 async def _answer(_: Request, exc: RequestValidationError) -> JSONResponse:
-    return JSONResponse(
-        status_code=422, content={"detail": encodable(jsonable_encoder(exc.errors()))}
-    )
+    errors = jsonable_encoder(exc.errors())
+    try:
+        return JSONResponse(status_code=422, content={"detail": encodable(errors)})
+    except (ValueError, TypeError):
+        # Something in a rejected input still cannot be written: the answer stays a 422, and
+        # says what was wrong where without repeating the input.
+        return JSONResponse(status_code=422, content={"detail": _without_input(errors)})
 
 
 def install(app: FastAPI) -> None:
