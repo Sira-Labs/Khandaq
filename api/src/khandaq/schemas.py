@@ -148,6 +148,17 @@ class FindingOut(BaseModel):
     also_found_by: list[str] = Field(default_factory=list)
 
 
+class FindingTriage(BaseModel):
+    """A triage decision: the status an analyst gives a finding, and why (spec 060).
+
+    Only the types are checked here. What the strings may hold is checked by the triage
+    service, whose refusals carry a fixed message: a validation error of this model would echo
+    the rejected text, and text with an unpaired surrogate cannot be encoded into a response."""
+
+    status: str
+    note: str | None = None
+
+
 class ScannerRunOut(BaseModel):
     """A scanner and its latest succeeded run on the target, if it has one (spec 041)."""
 

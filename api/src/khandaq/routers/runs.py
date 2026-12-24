@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from .. import consensus, guardrail
 from ..deps import EngagementAccess, require_engagement_role
+from ..findings import STATUSES
 from ..models import Finding, Run, Target
 from ..runs import RunError
 from ..runs import create_run as create_run_service
@@ -75,13 +76,20 @@ def _to_finding_out(f: Finding) -> FindingOut:
 @router.get("/{engagement_id}/findings", response_model=list[FindingOut])
 def findings_inbox(
     severity: str | None = None,
+    status: str | None = None,
     access: EngagementAccess = Depends(require_engagement_role()),
 ) -> list[FindingOut]:
+    """The canonical findings, newest first; optionally one severity and one triage status
+    (spec 060). An unknown status is refused rather than answered with an empty inbox."""
+    if status is not None and status not in STATUSES:
+        raise HTTPException(422, f"status must be one of: {', '.join(STATUSES)}")
     stmt = select(Finding).where(
         Finding.engagement_id == access.engagement.id, Finding.canonical.is_(True)
     )
     if severity:
         stmt = stmt.where(Finding.severity == severity)
+    if status is not None:
+        stmt = stmt.where(Finding.status == status)
     rows = access.session.scalars(stmt.order_by(Finding.created_at.desc())).all()
     return [_to_finding_out(f) for f in rows]
 

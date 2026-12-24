@@ -1161,6 +1161,37 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       variable), every route named exists in `api/src/khandaq/routers/`, and the local links
       resolve. Next in sprint 12: SSO/SCIM, multi-node adapter runners, production promotion
       (no spec yet).
+- [x] S12-6 — spec 060 finding triage in the API (nightly run of 2026-12-23, UTC):
+      `PATCH /api/engagements/{id}/findings/{finding_id}` with `{status, note?}` sets a
+      canonical finding's status (roles `owner`, `analyst`, doc 04), and the inbox takes
+      `?status=`. It closes the operator guide's gap "no finding triage" for the API; the
+      console control is spec 061. No migration: the column and its check constraint exist
+      since spec 001. Decisions: the statuses are the stored ones (`accepted_risk`,
+      `false_positive`, as `ck_findings_status` and the AI-BOM have them) and doc 02, which
+      showed hyphens, is corrected rather than the schema migrated; any status can follow any
+      other, because triage is a judgement that may be revised and the audit log holds the
+      history; each change writes `finding.triaged` with `before` and `after` in the same
+      transaction, and setting the status a finding already has writes nothing; the note is
+      the reason for the change and lives in the audit detail only (no column): finding
+      responses do not carry it, and it is read where the audit log is read, by the
+      engagement's owners through `GET …/audit` (review of #135); only the canonical finding is triaged, a duplicate answers 409 naming it; a
+      closed engagement takes no triage (409), like its scope; triage runs under the
+      engagement's advisory lock (`lock_engagement`, as ingestion and close do) and takes no
+      row lock on the engagement, so a close, a run storing findings or a second triage is
+      ordered, `before` is the status really replaced, and it cannot deadlock with a run
+      (review of #135); only `status` changes, never body, fingerprint, severity or
+      `canonical`; what the status and the note may hold is checked by the triage service
+      with fixed messages, not by the request model, because a validation error repeats the
+      rejected text and text with an unpaired surrogate can be neither stored in JSONB nor
+      encoded into a response (a 500 before; review of #135); for bodies the request model
+      itself refuses, the application now answers every request-validation error with the
+      default body and each unpaired surrogate replaced by U+FFFD
+      (`validation_errors.py`, all routes: the 500 was reachable on any JSON route, and an
+      ordinary 422 is unchanged; review of #135); the same handler writes a non-finite
+      number (`1e400`, `NaN`) as text, and answers the 422 without the inputs should one
+      still not be writable, so the kind of input no longer decides between 422 and 500
+      (review of #135). Next: spec 061 the triage
+      control in the console's findings inbox.
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 
