@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { api, type Finding } from "../api";
+import { FINDING_STATUSES, api, type Finding } from "../api";
 import { DetectionsForFinding } from "../components/DetectionsPanel";
 import { EvidenceList } from "../components/EvidenceList";
+import { TriagePanel } from "../components/TriagePanel";
 import { SEVERITY_ORDER, groupByFamily } from "../families";
 import { navigate } from "../router";
 
@@ -27,6 +28,9 @@ function FindingRow({ f, onSelect }: { f: Finding; onSelect: (f: Finding) => voi
   return (
     <button className="flex w-full items-center gap-3 py-3 text-left" onClick={() => onSelect(f)}>
       <SeverityBadge severity={f.severity}>{f.severity}</SeverityBadge>
+      <span className="rounded border border-white/15 px-2 py-0.5 text-xs text-[var(--muted)]" data-testid="finding-status">
+        {f.status}
+      </span>
       {/* Finding text is untrusted (attacker/model output); React escapes it. */}
       <span className="flex-1">{f.title ?? f.rule_id}</span>
       <span className="text-xs text-[var(--muted)]">{f.mappings.map((m) => m.id).join(", ")}</span>
@@ -39,10 +43,11 @@ function FindingRow({ f, onSelect }: { f: Finding; onSelect: (f: Finding) => voi
 
 export function Findings({ engagementId }: { engagementId: string }) {
   const [severity, setSeverity] = useState<string>("");
+  const [status, setStatus] = useState<string>("");
   const [grouped, setGrouped] = useState<boolean>(false);
   const { data, isLoading, error } = useQuery({
-    queryKey: ["findings", engagementId, severity],
-    queryFn: () => api.listFindings(engagementId, severity || undefined),
+    queryKey: ["findings", engagementId, severity, status],
+    queryFn: () => api.listFindings(engagementId, severity || undefined, status || undefined),
   });
   const [selected, setSelected] = useState<Finding | null>(null);
 
@@ -71,6 +76,19 @@ export function Findings({ engagementId }: { engagementId: string }) {
           >
             <option value="">all severities</option>
             {SEVERITY_ORDER.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="status filter"
+            className="rounded border border-white/15 bg-black/30 px-2 py-1 text-sm"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+          >
+            <option value="">all statuses</option>
+            {FINDING_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {s}
               </option>
@@ -137,6 +155,8 @@ export function Findings({ engagementId }: { engagementId: string }) {
             <dd>{selected.rule_id}</dd>
             <dt className="text-[var(--muted)]">severity</dt>
             <dd>{selected.severity}</dd>
+            <dt className="text-[var(--muted)]">status</dt>
+            <dd data-testid="drawer-status">{selected.status}</dd>
             <dt className="text-[var(--muted)]">phase</dt>
             <dd>{selected.phase ?? "—"}</dd>
             <dt className="text-[var(--muted)]">frameworks</dt>
@@ -150,6 +170,13 @@ export function Findings({ engagementId }: { engagementId: string }) {
               <DetectionsForFinding engagementId={engagementId} findingId={selected.id} />
             </dd>
           </dl>
+          <TriagePanel
+            engagementId={engagementId}
+            finding={selected}
+            // An answer that arrives after another finding was opened, or the drawer closed,
+            // changes neither.
+            onTriaged={(answered) => setSelected((now) => (now?.id === answered.id ? answered : now))}
+          />
         </aside>
       )}
     </div>

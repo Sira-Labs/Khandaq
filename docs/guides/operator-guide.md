@@ -135,7 +135,9 @@ up to its second `.` or `:` boundary — worst family first, with the count and 
 API: `GET /api/engagements/{id}/findings[?severity=high]`.
 
 Findings are a record of what a tool reported: there is no edit or delete route. A row carries a
-`status` (default `open`) but nothing changes it yet — there is no triage control on `main`. Dedup
+`status` (default `open`) that an `owner` or `analyst` sets in the finding's drawer, with an
+optional note that is kept in the audit log only; the inbox shows it and filters by it
+(specs 060, 061). Dedup
 marks one row per finding group `canonical` and links the others to it (`dedup_of`); severity is
 the normalised scale and the mappings are the built-in ATLAS / OWASP / NIST table plus any overlay
 (`KHANDAQ_MAPPINGS_PATH`).
@@ -299,10 +301,12 @@ Recorded so nobody hunts for a button that does not exist:
 
 - **No member-management route** — engagement creator = `owner`; org admins act as owners; further
   members and org roles are set with the SQL in section 1.
-- **Finding triage is API-only** — an `analyst` or `owner` sets a finding's status with
-  `PATCH /api/engagements/{id}/findings/{finding_id}` (`{"status": "fixed", "note": "…"}`; the
-  statuses are `open`, `triaged`, `accepted_risk`, `fixed`, `false_positive`; spec 060). The
-  console has no control for it yet, and there is no assignment or comment on a finding.
+- **Finding triage is a status and nothing more** — an `analyst` or `owner` sets it in the
+  console's finding drawer or with `PATCH /api/engagements/{id}/findings/{finding_id}`
+  (`{"status": "fixed", "note": "…"}`; the statuses are `open`, `triaged`, `accepted_risk`,
+  `fixed`, `false_positive`; specs 060, 061). There is no assignment or comment on a finding,
+  no triage of several findings at once, and the console does not show the audit log, where
+  the notes are.
 - **`GET /api/deployment` reports `adapter_runtime`**, and only `docker-socket` (shape A) is wired:
   the worker launches adapter containers on the host Docker socket. A dedicated runner host (shape
   B), SSO/SCIM and multi-node runners are still open (Sprint 12).

@@ -1190,8 +1190,24 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       ordinary 422 is unchanged; review of #135); the same handler writes a non-finite
       number (`1e400`, `NaN`) as text, and answers the 422 without the inputs should one
       still not be writable, so the kind of input no longer decides between 422 and 500
-      (review of #135). Next: spec 061 the triage
-      control in the console's findings inbox.
+      (review of #135).
+- [x] S12-7 — spec 061 finding triage in the console (nightly run of 2026-12-26, UTC): the
+      findings inbox shows each finding's status and filters by it (`?status=`, asked of the
+      API, not filtered in the browser), and the drawer sets the status with an optional note
+      for an owner or analyst of an open engagement. No API change. Decisions: the form is
+      hidden, with the reason, for a role the API refuses and on a closed engagement, and
+      nothing is shown while the role is unknown (as the detections form, spec 054);
+      `mayTriage` is its own helper beside `mayWrite`, because the two role sets differ
+      (owner/analyst against owner/operator); the note is trimmed, left out when blank and
+      kept nowhere in the console after sending, since no response carries it; the button is
+      disabled for the finding's own status because the API answers that with no audit entry,
+      and the form's submit is guarded too, not only the button; the drawer keeps the
+      answered finding when the re-read inbox no longer lists it under the status filter; the
+      engagement's state is read under the engagement page's query key so a close made there
+      is seen; the note's length is counted in code points like the API's, a late answer
+      changes the drawer only while it still shows that finding, and a failed role or
+      engagement read is said with a Retry instead of showing nothing (review of #136). Next: the first open, unblocked item of the sprint plan; spec 058 (#133) is Hermes' and
+      still open.
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 
