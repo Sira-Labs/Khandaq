@@ -43,8 +43,9 @@ function TriageForm({
     },
   });
 
-  // The API counts the note it stores, which is the trimmed one.
-  const tooLong = note.trim().length > NOTE_MAX;
+  // The API counts the note it stores: the trimmed one, in code points (a character outside the
+  // basic plane is one, though two UTF-16 units here).
+  const tooLong = [...note.trim()].length > NOTE_MAX;
   const unchanged = status === finding.status;
 
   return (
@@ -129,6 +130,25 @@ export function TriagePanel({
     enabled: needsMembers,
   });
 
+  // A read that failed is said, with a way to try again: silence would look like "no control".
+  const failed = [me, engagement, members].filter((q) => q.isError);
+  if (failed.length > 0) {
+    const first = failed[0].error;
+    const why =
+      first instanceof ApiError ? ` (${first.status}): ${first.message}` : first ? `: ${first.message}` : "";
+    return (
+      <p className="mt-2 text-sm text-red-400" role="alert">
+        Could not check whether you may set a status{why}{" "}
+        <button
+          type="button"
+          className="underline"
+          onClick={() => failed.forEach((q) => void q.refetch())}
+        >
+          Retry
+        </button>
+      </p>
+    );
+  }
   if (!me.data || !engagement.data) return null;
   if (needsMembers && members.data === undefined) return null;
 

@@ -41,15 +41,19 @@ As an analyst I open the findings of an engagement, look at the ones still `open
    severity filter and applies before grouping by probe family. The console does not filter
    itself.
 2. **Who sees the form.** Only when the role is known and `mayTriage` holds and the engagement
-   is not closed. While the role or the engagement is still loading, nothing is shown. A user
+   is not closed. While the role or the engagement is still loading, nothing is shown. When
+   one of those reads failed, "Could not check whether you may set a status" is shown with the
+   error and a "Retry" that reads again. A user
    who may not triage reads "Setting a status needs the engagement owner or analyst role."; on
    a closed engagement, "A closed engagement takes no new status."
 3. **Sending.** "Set status" is disabled while the chosen status is the finding's own, while a
    request runs, and while the note is longer than 500 characters (with the hint "A note is at
-   most 500 characters."). A note of only blanks is not sent.
+   most 500 characters."). A note of only blanks is not sent. The length is
+   counted as the API counts it: the trimmed note, in characters (code points).
 4. **After a change.** The drawer shows the finding the API answered, the note field is
    emptied, "Status set to <status>." is shown, and the inbox is read again, so a finding that
-   no longer matches the status filter leaves the list while its drawer stays open.
+   no longer matches the status filter leaves the list while its drawer stays open. An answer that arrives after another
+   finding was opened, or the drawer closed, changes neither.
 5. **A refusal** (403, 404, 409, 422) is shown as "Could not set the status (<code>):
    <the API's message>". Nothing in the drawer changes.
 6. **Invariants.** The note is sent to the API and kept nowhere in the console: it is not
@@ -67,6 +71,8 @@ As an analyst I open the findings of an engagement, look at the ones still `open
 - [x] A closed engagement shows no form but the reason.
 - [x] The API's refusal is shown with its code and message.
 - [x] A note over 500 characters is not sent; a blank note is left out of the request.
+- [x] A late answer leaves another finding's drawer and a closed drawer alone; a failed role
+      or engagement read is said, with Retry.
 - [x] `pnpm lint`, `pnpm test`, `pnpm build` pass.
 
 ## Test cases
@@ -77,7 +83,9 @@ Component (`web/src/__tests__/findings.test.tsx`): status on rows and in the dra
 filter alone and with severity; the triage with a note, without one and with a blank one; the
 drawer after a change and the re-read; the same status and the long note disable the button;
 operator, viewer, read-only, admin, closed engagement; a 409 shown; nothing shown while the role
-is unknown.
+is unknown; a note of 500 characters outside the basic plane is sent, 501 not; a late answer
+with another finding open and with the drawer closed; a failed members read with Retry and a
+failed engagement read.
 Security: the untrusted title still renders as text (existing test); no form for a role the API
 refuses; the note is absent from the page after sending.
 

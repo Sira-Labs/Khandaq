@@ -1204,7 +1204,9 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       and the form's submit is guarded too, not only the button; the drawer keeps the
       answered finding when the re-read inbox no longer lists it under the status filter; the
       engagement's state is read under the engagement page's query key so a close made there
-      is seen. Next: the first open, unblocked item of the sprint plan; spec 058 (#133) is Hermes' and
+      is seen; the note's length is counted in code points like the API's, a late answer
+      changes the drawer only while it still shows that finding, and a failed role or
+      engagement read is said with a Retry instead of showing nothing (review of #136). Next: the first open, unblocked item of the sprint plan; spec 058 (#133) is Hermes' and
       still open.
 
 ## Owner / external dependencies (not software; do not block sprints on these)

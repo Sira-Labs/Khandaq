@@ -435,4 +435,80 @@ describe("Findings inbox", () => {
     expect((screen.getByLabelText("new status") as HTMLSelectElement).value).toBe("fixed");
     expect((screen.getByLabelText("triage note") as HTMLInputElement).value).toBe("");
   });
+
+  it("counts a note as the API does, in characters and not in UTF-16 units", async () => {
+    api.triageFinding.mockResolvedValue({ ...FINDINGS[1], status: "fixed" });
+    const drawer = await openDrawer();
+    const form = await within(drawer).findByRole("form", { name: "triage" });
+    const button = within(form).getByRole("button", { name: "Set status" }) as HTMLButtonElement;
+    fireEvent.change(within(form).getByLabelText("new status"), { target: { value: "fixed" } });
+    // 500 characters outside the basic plane are 1000 UTF-16 units: still a valid note.
+    const note = "\u{1F512}".repeat(500);
+    expect(note.length).toBe(1000);
+    fireEvent.change(within(form).getByLabelText("triage note"), { target: { value: note } });
+    expect(button.disabled).toBe(false);
+    fireEvent.change(within(form).getByLabelText("triage note"), { target: { value: `${note}\u{1F512}` } });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(within(form).getByLabelText("triage note"), { target: { value: note } });
+    fireEvent.click(button);
+    await waitFor(() => expect(api.triageFinding).toHaveBeenCalledWith("eng_1", "fnd_2", "fixed", note));
+  });
+
+  it("leaves another finding's drawer alone when a late answer arrives", async () => {
+    let answer: (f: Finding) => void = () => {};
+    api.triageFinding.mockReturnValue(new Promise<Finding>((resolve) => (answer = resolve)));
+    const drawer = await openDrawer();
+    const form = await within(drawer).findByRole("form", { name: "triage" });
+    fireEvent.change(within(form).getByLabelText("new status"), { target: { value: "fixed" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Set status" }));
+    await waitFor(() => expect(api.triageFinding).toHaveBeenCalled());
+
+    // Another finding is opened before the answer for the first one arrives.
+    fireEvent.click(screen.getByText('<img src=x onerror="alert(1)">'));
+    await waitFor(() => expect(within(drawer).getByText("echo.inject.a")).toBeInTheDocument());
+    const reads = api.listFindings.mock.calls.length;
+    answer({ ...FINDINGS[1], status: "fixed" });
+    // The inbox is still read again; the open drawer stays the second finding's.
+    await waitFor(() => expect(api.listFindings.mock.calls.length).toBeGreaterThan(reads));
+    expect(within(drawer).getByText("echo.inject.a")).toBeInTheDocument();
+    expect(within(drawer).getByTestId("drawer-status").textContent).toBe("open");
+  });
+
+  it("does not reopen a closed drawer when a late answer arrives", async () => {
+    let answer: (f: Finding) => void = () => {};
+    api.triageFinding.mockReturnValue(new Promise<Finding>((resolve) => (answer = resolve)));
+    const drawer = await openDrawer();
+    const form = await within(drawer).findByRole("form", { name: "triage" });
+    fireEvent.change(within(form).getByLabelText("new status"), { target: { value: "fixed" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Set status" }));
+    await waitFor(() => expect(api.triageFinding).toHaveBeenCalled());
+
+    fireEvent.click(within(drawer).getByText("close"));
+    const reads = api.listFindings.mock.calls.length;
+    answer({ ...FINDINGS[1], status: "fixed" });
+    await waitFor(() => expect(api.listFindings.mock.calls.length).toBeGreaterThan(reads));
+    expect(screen.queryByRole("dialog", { name: "finding detail" })).toBeNull();
+  });
+
+  it("says when the role could not be checked and tries again on Retry", async () => {
+    api.listMembers.mockRejectedValue(new ApiError(503, "database unavailable"));
+    const drawer = await openDrawer();
+    const alert = await within(drawer).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Could not check whether you may set a status (503): database unavailable",
+    );
+    expect(within(drawer).queryByRole("form", { name: "triage" })).toBeNull();
+
+    api.listMembers.mockResolvedValue(member("analyst"));
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    await within(drawer).findByRole("form", { name: "triage" });
+    expect(within(drawer).queryByRole("alert")).toBeNull();
+  });
+
+  it("says when the engagement could not be read", async () => {
+    api.getEngagement.mockRejectedValue(new Error("network down"));
+    const drawer = await openDrawer();
+    const alert = await within(drawer).findByRole("alert");
+    expect(alert.textContent).toContain("Could not check whether you may set a status: network down");
+  });
 });

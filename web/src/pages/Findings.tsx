@@ -170,7 +170,13 @@ export function Findings({ engagementId }: { engagementId: string }) {
               <DetectionsForFinding engagementId={engagementId} findingId={selected.id} />
             </dd>
           </dl>
-          <TriagePanel engagementId={engagementId} finding={selected} onTriaged={setSelected} />
+          <TriagePanel
+            engagementId={engagementId}
+            finding={selected}
+            // An answer that arrives after another finding was opened, or the drawer closed,
+            // changes neither.
+            onTriaged={(answered) => setSelected((now) => (now?.id === answered.id ? answered : now))}
+          />
         </aside>
       )}
     </div>
