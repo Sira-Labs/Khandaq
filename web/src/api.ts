@@ -224,6 +224,9 @@ export interface ScopeIn {
 
 export type TargetType = "llm_endpoint" | "agent" | "mcp_server" | "model_artifact" | "dataset";
 
+/** The statuses a finding can have, in the API's stored spelling and order (spec 060). */
+export const FINDING_STATUSES = ["open", "triaged", "accepted_risk", "fixed", "false_positive"] as const;
+
 export interface Finding {
   id: string;
   fingerprint: string;
@@ -603,8 +606,21 @@ export const api = {
   activate: (id: string, authorisationRef: string) =>
     request<Engagement>("POST", `/engagements/${id}/activate`, { authorisation_ref: authorisationRef }),
   listRuns: (id: string) => request<Run[]>("GET", `/engagements/${id}/runs`),
-  listFindings: (id: string, severity?: string) =>
-    request<Finding[]>("GET", `/engagements/${id}/findings${severity ? `?severity=${severity}` : ""}`),
+  /** The findings inbox; the API filters by severity and by status (spec 060). */
+  listFindings: (id: string, severity?: string, status?: string) => {
+    const query = new URLSearchParams();
+    if (severity) query.set("severity", severity);
+    if (status) query.set("status", status);
+    const suffix = query.toString();
+    return request<Finding[]>("GET", `/engagements/${id}/findings${suffix ? `?${suffix}` : ""}`);
+  },
+  /** Owner or analyst (spec 060): set a finding's status; the API validates and audits it. */
+  triageFinding: (id: string, findingId: string, status: string, note?: string) =>
+    request<Finding>(
+      "PATCH",
+      `/engagements/${id}/findings/${encodeURIComponent(findingId)}`,
+      note === undefined ? { status } : { status, note },
+    ),
   listAdapters: () => request<Adapter[]>("GET", "/adapters"),
   /** Read-only (spec 041): the two model scanners' latest runs on a target, compared. */
   scannerConsensus: (id: string, targetId: string) =>
