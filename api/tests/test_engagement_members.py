@@ -322,9 +322,22 @@ def test_two_owners_demoting_each_other_at_once_leave_one_owner(env):
 
 @pytest.mark.parametrize("how", ["demoted", "removed", "org_read_only"])
 @pytest.mark.parametrize("attempt", ["restore", "add", "remove"])
-def test_a_request_that_waited_behind_its_callers_demotion_writes_nothing(env, how, attempt):
+def test_a_request_that_waited_behind_its_callers_demotion_writes_nothing(
+    env, how, attempt, monkeypatch
+):
     """PR #139 review: the owner check is repeated under the engagement's lock."""
+    from khandaq import members as members_service
     from khandaq.ledger import lock_engagement
+
+    # The request says when it reaches the lock: by then the route's role check has passed, so
+    # the 403 asserted below can only come from the check under the lock.
+    at_the_lock = threading.Event()
+
+    def announced_lock(session, engagement_id):
+        at_the_lock.set()
+        lock_engagement(session, engagement_id)
+
+    monkeypatch.setattr(members_service, "lock_engagement", announced_lock)
 
     client, db = env
     eng = _engagement(client, f"members: late {how} {attempt}")
@@ -353,8 +366,9 @@ def test_a_request_that_waited_behind_its_callers_demotion_writes_nothing(env, h
         lock_engagement(other, eng)
         thread = threading.Thread(target=request)
         thread.start()
-        thread.join(timeout=1.0)
-        assert thread.is_alive() and not answers
+        assert at_the_lock.wait(timeout=20)
+        thread.join(timeout=0.5)
+        assert thread.is_alive() and not answers  # it waits for the lock
         statement = {
             "demoted": "UPDATE engagement_members SET role = 'viewer' "
             "WHERE engagement_id = :e AND user_id = :u",
