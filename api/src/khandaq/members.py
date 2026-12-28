@@ -3,7 +3,9 @@
 Doc 04 gives the engagement owner "manage members" and lists member changes among the audited
 actions. Every change here and its audit entry are written in the caller's transaction, under
 the engagement's advisory lock, so concurrent changes are ordered and an engagement cannot lose
-its last owner to two requests that each saw the other's owner still in place.
+its last owner to two requests that each saw the other's owner still in place. The caller's
+owner role is checked again under that lock: a request that waited behind its caller's own
+demotion writes nothing.
 """
 
 from __future__ import annotations
@@ -39,11 +41,43 @@ def _role(role: object) -> str:
     return role
 
 
+def _storable(value: str) -> bool:
+    """Whether Postgres can take the text as a parameter: no NUL and no unpaired surrogate.
+    Either would fail in the driver, as a 500, instead of matching nothing."""
+    return "\x00" not in value and not any("\ud800" <= ch <= "\udfff" for ch in value)
+
+
 def _email(email: object) -> str:
     cleaned = email.strip() if isinstance(email, str) else ""
     if not cleaned or len(cleaned) > EMAIL_MAX:
         raise MemberError(422, f"email must be 1 to {EMAIL_MAX} characters")
+    if not _storable(cleaned):
+        raise MemberError(422, "email holds a character that cannot be stored")
     return cleaned
+
+
+def _lock_as_owner(session: Session, engagement_id: str, actor: User) -> None:
+    """Take the engagement's lock, then check again that the actor is its owner.
+
+    The route's role check ran before the lock. A request that waited for the lock behind the
+    change that demoted or removed its caller must not write: the caller's rights are read
+    again here, from the database and not from rows loaded earlier, and judged as
+    ``deps.effective_role`` judges them.
+    """
+    lock_engagement(session, engagement_id)
+    org_role = session.execute(select(User.org_role).where(User.id == actor.id)).scalar_one()
+    if org_role == "admin":
+        return
+    role = session.execute(
+        select(EngagementMember.role).where(
+            EngagementMember.engagement_id == engagement_id,
+            EngagementMember.user_id == actor.id,
+        )
+    ).scalar_one_or_none()
+    if role is None:
+        raise MemberError(403, "no access to this engagement")
+    if org_role == "read_only" or role != "owner":
+        raise MemberError(403, "requires one of: owner")
 
 
 def _user_by_email(session: Session, email: str) -> User | None:
@@ -71,7 +105,11 @@ def _effective_owners(session: Session, engagement_id: str) -> set[str]:
 
 
 def _member(session: Session, engagement_id: str, user_id: str) -> EngagementMember:
-    member = session.get(EngagementMember, (engagement_id, user_id), populate_existing=True)
+    member = (
+        session.get(EngagementMember, (engagement_id, user_id), populate_existing=True)
+        if _storable(user_id)
+        else None
+    )
     if member is None:
         raise MemberError(404, "not a member of this engagement")
     return member
@@ -83,7 +121,7 @@ def add(
     """Add the signed-in user with ``email`` as a member. Commits nothing: the caller does."""
     role = _role(role)
     email = _email(email)
-    lock_engagement(session, engagement_id)
+    _lock_as_owner(session, engagement_id, actor)
     user = _user_by_email(session, email)
     if user is None:
         raise MemberError(404, "no user with this email has signed in yet")
@@ -107,7 +145,7 @@ def change_role(
 ) -> EngagementMember:
     """Give a member another role. The role they have changes nothing and audits nothing."""
     role = _role(role)
-    lock_engagement(session, engagement_id)
+    _lock_as_owner(session, engagement_id, actor)
     member = _member(session, engagement_id, user_id)
     before = member.role
     if before == role:
@@ -127,7 +165,7 @@ def change_role(
 
 def remove(session: Session, engagement_id: str, actor: User, *, user_id: str) -> None:
     """Take a member off the engagement."""
-    lock_engagement(session, engagement_id)
+    _lock_as_owner(session, engagement_id, actor)
     member = _member(session, engagement_id, user_id)
     if member.role == "owner" and _effective_owners(session, engagement_id) == {user_id}:
         raise MemberError(409, NO_OWNER_LEFT)

@@ -1222,7 +1222,10 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       cannot both succeed; members are changed in every state, closed included, because
       membership is who may read, not engagement content; the audit detail names the user by
       id and holds no email; the role check comes before the email lookup, so a non-owner
-      cannot probe who has an account; org roles stay out (SSO/SCIM direction).
+      cannot probe who has an account; org roles stay out (SSO/SCIM direction); the owner role
+      is checked again under the lock, read from the database, because the route's check runs
+      before the lock and a demoted owner's waiting request could otherwise restore itself;
+      NUL and unpaired surrogates are refused before they reach the driver (review of #139).
       Next: spec 063 the members in the console (list on the engagement page, add / change /
       remove for an owner).
 

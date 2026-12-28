@@ -66,17 +66,28 @@ curl -X DELETE "$API/api/engagements/$ENG/members/$USER_ID" -H "Authorization: B
 ```
 
 A user only exists after their first successful sign-in (`users` is filled from the OIDC `sub`),
-so an unknown email answers 404 until then. An engagement keeps at least one owner (409
-otherwise), and members can be changed in every state, a closed engagement included.
+so an unknown email answers 404 until then. The API refuses (409) to demote or remove the last
+member who is effectively the engagement's owner, that is an `owner` row whose user is not org
+`read_only`. Members can be changed in every state, a closed engagement included.
 
 **Org roles (still a gap).** Org roles are set at first sign-in (`KHANDAQ_ADMIN_EMAIL`; every
 other allowed login is `member`) and no route changes them. An admin changes one with the
 **owner** database login (the `KHANDAQ_MIGRATION_DATABASE_URL` role, not the API's `khandaq_app`
-login); no audit entry records it:
+login); no audit entry records it. The statement also bypasses the API's rule that an engagement
+keeps an owner: `read_only` caps every engagement role at `viewer`, so first check that each
+engagement the person owns has another owner (the query below), or only an org `admin` can run
+it afterwards:
 
 ```sql
 -- another person's org role: admin | member | read_only
 UPDATE users SET org_role = 'read_only' WHERE email = 'analyst@example.org';
+
+-- before that: the engagements this person is the only effective owner of (expect no rows)
+SELECT e.id, e.name FROM engagements e
+JOIN engagement_members m ON m.engagement_id = e.id AND m.role = 'owner'
+JOIN users u ON u.id = m.user_id AND u.org_role <> 'read_only'
+GROUP BY e.id, e.name
+HAVING bool_and(u.email = 'analyst@example.org');
 ```
 
 ## 2. The engagement routine

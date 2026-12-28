@@ -50,11 +50,15 @@ All three need the engagement `owner` role (an org admin is one). Roles are the 
    in `draft`, `active` and `closed` alike, so a reviewer can be given a closed engagement's
    report and a person who left can be removed from it.
 6. **Refused input** is a `422` with a fixed message: a role that is not one of the four, an
-   email that is empty, longer than 320 characters or not text. The request models check only
+   email that is empty, longer than 320 characters, not text, or holding a character the database
+   cannot store (NUL, an unpaired surrogate). A `user_id` holding one names no member (`404`). The request models check only
    the types; what the strings hold is checked by the service (as spec 060 rule 7).
 7. **Invariants.** Each change and its audit entry are written in one transaction, under the
    engagement's advisory lock (`ledger.lock_engagement`), so two owners demoting each other
-   cannot both succeed and the audit entry's `before` is the role really replaced. The audit
+   cannot both succeed and the audit entry's `before` is the role really replaced. The caller's
+   owner role is checked again under that lock, from the database: a request that waited behind
+   the change that demoted or removed its caller, or made them org `read_only`, answers `403`
+   and writes nothing (review of #139). The audit
    detail carries the user's id, not the email. Only `engagement_members` is written; org roles
    are not changed by these routes. A caller without the owner role learns nothing about who
    has an account: the role check comes first.
@@ -73,13 +77,18 @@ All three need the engagement `owner` role (an org admin is one). Roles are the 
 - [x] Unknown email 404, already a member 409, unknown member 404, another engagement's member
       404; bad role and bad email 422; nothing is written in any of these.
 - [x] Membership changes work on a closed engagement.
+- [x] A request that waited for the lock behind its caller's demotion, removal or org
+      `read_only` is refused (403) and writes nothing, on all three routes.
+- [x] An email or a user id with a NUL or an unpaired surrogate is a 422 / 404, not a 500.
 - [x] `make lint` and the API tests pass.
 
 ## Test cases
 
 Integration (`api/tests/test_engagement_members.py`, Postgres): the cases above, one test per
 criterion; the email match with other case and blanks; two concurrent demotions of the two
-owners, of which exactly one succeeds; the audit detail holds no email.
+owners, of which exactly one succeeds; the audit detail holds no email; a request held at the
+lock while its caller is demoted, removed or made org `read_only` (nine cases: three routes,
+three ways); unstorable text in the email and the user id.
 Security: the role check before any lookup (a non-owner gets 403 for a known and an unknown
 email alike); the scope, the ledger and the findings of the engagement are unchanged by
 membership changes.

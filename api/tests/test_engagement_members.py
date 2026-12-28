@@ -320,6 +320,84 @@ def test_two_owners_demoting_each_other_at_once_leave_one_owner(env):
     assert owners == 1
 
 
+@pytest.mark.parametrize("how", ["demoted", "removed", "org_read_only"])
+@pytest.mark.parametrize("attempt", ["restore", "add", "remove"])
+def test_a_request_that_waited_behind_its_callers_demotion_writes_nothing(env, how, attempt):
+    """PR #139 review: the owner check is repeated under the engagement's lock."""
+    from khandaq.ledger import lock_engagement
+
+    client, db = env
+    eng = _engagement(client, f"members: late {how} {attempt}")
+    late = f"late-{how}-{attempt}@test"
+    late_id = _user(db, late)
+    _add(client, eng, late, "owner")
+    victim = _user(db, f"victim-{how}-{attempt}@test")
+    _add(client, eng, f"victim-{how}-{attempt}@test", "viewer")
+    _user(db, f"friend-{how}-{attempt}@test")
+    audits = _audits(db, eng)
+    answers: list = []
+
+    def request() -> None:
+        if attempt == "restore":
+            answers.append(_change(client, eng, late_id, "owner", headers=_as(late)))
+        elif attempt == "add":
+            answers.append(
+                _add(client, eng, f"friend-{how}-{attempt}@test", "owner", headers=_as(late))
+            )
+        else:
+            answers.append(_remove(client, eng, victim, headers=_as(late)))
+
+    # Another owner's change holds the engagement's lock. The late request passes the route's
+    # role check (its caller is still an owner) and waits for the lock.
+    with Session(db) as other:
+        lock_engagement(other, eng)
+        thread = threading.Thread(target=request)
+        thread.start()
+        thread.join(timeout=1.0)
+        assert thread.is_alive() and not answers
+        statement = {
+            "demoted": "UPDATE engagement_members SET role = 'viewer' "
+            "WHERE engagement_id = :e AND user_id = :u",
+            "removed": "DELETE FROM engagement_members WHERE engagement_id = :e AND user_id = :u",
+            "org_read_only": "UPDATE users SET org_role = 'read_only' "
+            "WHERE id = :u AND CAST(:e AS text) IS NOT NULL",
+        }[how]
+        other.execute(text(statement), {"e": eng, "u": late_id})
+        other.commit()
+    thread.join(timeout=20)
+    assert not thread.is_alive()
+
+    assert answers[0].status_code == 403, answers[0].text
+    members = _members(client, eng)
+    expected = {"demoted": "viewer", "removed": None, "org_read_only": "owner"}[how]
+    assert members.get(late) == expected
+    assert members[f"victim-{how}-{attempt}@test"] == "viewer"
+    assert f"friend-{how}-{attempt}@test" not in members
+    assert _audits(db, eng) == audits
+
+
+def test_text_the_database_cannot_take_is_refused_not_an_error(env):
+    """PR #139 review: a NUL or an unpaired surrogate must not reach the driver."""
+    client, db = env
+    eng = _engagement(client, "members: unstorable")
+    audits = _audits(db, eng)
+
+    for body in (
+        b'{"email": "bad\\u0000@test", "role": "viewer"}',
+        b'{"email": "bad\\ud800@test", "role": "viewer"}',
+    ):
+        r = client.post(
+            f"/api/engagements/{eng}/members",
+            content=body,
+            headers={**OWNER, "Content-Type": "application/json"},
+        )
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"] == "email holds a character that cannot be stored"
+    assert _change(client, eng, "usr_%00", "viewer").status_code == 404
+    assert _remove(client, eng, "usr_%00").status_code == 404
+    assert _audits(db, eng) == audits
+
+
 def test_what_cannot_be_done_is_refused_and_writes_nothing(env):
     client, db = env
     eng = _engagement(client, "members: refusals")
