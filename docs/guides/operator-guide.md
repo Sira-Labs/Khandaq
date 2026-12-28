@@ -53,16 +53,16 @@ What each role needs for common calls:
 **Adding people.** The creator of an engagement becomes its `owner`; org `admin`s act as `owner`
 everywhere. An owner manages the engagement's members through the API (spec 062; the console has
 no page for it yet), and every change is in the engagement's audit log (`member.added`,
-`member.role_changed`, `member.removed`). `$TOKEN` and `$API` are those of section 2:
+`member.role_changed`, `member.removed`). `$KHANDAQ_TOKEN` and `$API` are those of section 2:
 
 ```bash
 # add a person who has signed in once: owner | operator | analyst | viewer
-curl -X POST "$API/api/engagements/$ENG/members" -H "Authorization: Bearer $TOKEN" \
+curl -X POST "$API/api/engagements/$ENG/members" -H "Authorization: Bearer $KHANDAQ_TOKEN" \
   -H 'Content-Type: application/json' -d '{"email": "analyst@example.org", "role": "operator"}'
 # another role, or off the engagement (user_id from GET …/members)
-curl -X PATCH "$API/api/engagements/$ENG/members/$USER_ID" -H "Authorization: Bearer $TOKEN" \
+curl -X PATCH "$API/api/engagements/$ENG/members/$USER_ID" -H "Authorization: Bearer $KHANDAQ_TOKEN" \
   -H 'Content-Type: application/json' -d '{"role": "analyst"}'
-curl -X DELETE "$API/api/engagements/$ENG/members/$USER_ID" -H "Authorization: Bearer $TOKEN"
+curl -X DELETE "$API/api/engagements/$ENG/members/$USER_ID" -H "Authorization: Bearer $KHANDAQ_TOKEN"
 ```
 
 A user only exists after their first successful sign-in (`users` is filled from the OIDC `sub`),
