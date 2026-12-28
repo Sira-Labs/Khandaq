@@ -74,20 +74,23 @@ member who is effectively the engagement's owner, that is an `owner` row whose u
 other allowed login is `member`) and no route changes them. An admin changes one with the
 **owner** database login (the `KHANDAQ_MIGRATION_DATABASE_URL` role, not the API's `khandaq_app`
 login); no audit entry records it. The statement also bypasses the API's rule that an engagement
-keeps an owner: `read_only` caps every engagement role at `viewer`, so first check that each
-engagement the person owns has another owner (the query below), or only an org `admin` can run
-it afterwards:
+keeps an owner: `read_only` caps every engagement role at `viewer`. So run the check first:
 
 ```sql
--- another person's org role: admin | member | read_only
-UPDATE users SET org_role = 'read_only' WHERE email = 'analyst@example.org';
-
--- before that: the engagements this person is the only effective owner of (expect no rows)
+-- the engagements this person is the only effective owner of (expect no rows)
 SELECT e.id, e.name FROM engagements e
 JOIN engagement_members m ON m.engagement_id = e.id AND m.role = 'owner'
 JOIN users u ON u.id = m.user_id AND u.org_role <> 'read_only'
 GROUP BY e.id, e.name
 HAVING bool_and(u.email = 'analyst@example.org');
+```
+
+Give each engagement it lists another owner (the API above), and only when it returns no rows
+change the org role; otherwise only an org `admin` can run those engagements afterwards:
+
+```sql
+-- another person's org role: admin | member | read_only
+UPDATE users SET org_role = 'read_only' WHERE email = 'analyst@example.org';
 ```
 
 ## 2. The engagement routine
