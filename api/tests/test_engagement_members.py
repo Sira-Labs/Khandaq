@@ -365,6 +365,7 @@ def test_a_request_that_waited_behind_its_callers_demotion_writes_nothing(
     with Session(db) as other:
         lock_engagement(other, eng)
         thread = threading.Thread(target=request)
+        at_the_lock.clear()  # the setup's own member changes passed the lock too
         thread.start()
         assert at_the_lock.wait(timeout=20)
         thread.join(timeout=0.5)
