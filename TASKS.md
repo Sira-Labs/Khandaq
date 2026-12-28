@@ -1208,6 +1208,26 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       changes the drawer only while it still shows that finding, and a failed role or
       engagement read is said with a Retry instead of showing nothing (review of #136). Next: the first open, unblocked item of the sprint plan; spec 058 (#133) is Hermes' and
       still open.
+- [x] S12-8 — spec 062 engagement members in the API (nightly run of 2026-12-28, UTC):
+      `POST …/members` (`{email, role}`), `PATCH …/members/{user_id}` (`{role}`) and
+      `DELETE …/members/{user_id}` for the engagement owner, audited as `member.added`,
+      `member.role_changed`, `member.removed`. It closes the operator guide's gap "no
+      member-management route" (doc 04 always gave the owner "manage members"). No migration:
+      the runtime login already writes `engagement_members`. Decisions: a person is added by
+      email, matched without case, and must have signed in (users exist from the OIDC `sub`;
+      there is no invitation); an add never changes a role (409 naming the current one, PATCH
+      changes it); an engagement keeps one *effective* owner, a member row `owner` whose user
+      is not org `read_only`, and org admins are not counted; the rule holds for org admins
+      too; changes run under the engagement's advisory lock so two owners demoting each other
+      cannot both succeed; members are changed in every state, closed included, because
+      membership is who may read, not engagement content; the audit detail names the user by
+      id and holds no email; the role check comes before the email lookup, so a non-owner
+      cannot probe who has an account; org roles stay out (SSO/SCIM direction); the owner role
+      is checked again under the lock, read from the database, because the route's check runs
+      before the lock and a demoted owner's waiting request could otherwise restore itself;
+      NUL and unpaired surrogates are refused before they reach the driver (review of #139).
+      Next: spec 063 the members in the console (list on the engagement page, add / change /
+      remove for an owner).
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 

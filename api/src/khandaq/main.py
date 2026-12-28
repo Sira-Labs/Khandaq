@@ -27,6 +27,7 @@ from .routers import (
     evidence,
     findings,
     ledger,
+    members,
     reports,
     runs,
     traces,
@@ -70,6 +71,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(deployment.router)
     app.include_router(engagements.router)
+    app.include_router(members.router)
     app.include_router(credentials.router)
     app.include_router(artefacts.router)
     app.include_router(ledger.router)

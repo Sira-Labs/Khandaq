@@ -99,6 +99,20 @@ class MemberOut(BaseModel):
     email: str | None = None
 
 
+class MemberAdd(BaseModel):
+    """A member to add (spec 062). Only the types are checked here; what the strings may hold
+    is checked by the members service, whose refusals carry a fixed message."""
+
+    email: str
+    role: str
+
+
+class MemberRole(BaseModel):
+    """The role to give a member (spec 062)."""
+
+    role: str
+
+
 class AdapterOut(BaseModel):
     name: str
     version: str
