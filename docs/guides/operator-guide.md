@@ -41,6 +41,7 @@ What each role needs for common calls:
 | `POST /api/engagements` | org `member` (never `read_only`) |
 | `PUT /api/engagements/{id}/scope`, `POST …/activate`, `POST …/close`, `GET …/audit` | engagement `owner` |
 | `POST /api/engagements/{id}/targets` | engagement `owner` |
+| `POST …/members`, `PATCH …/members/{uid}`, `DELETE …/members/{uid}` | engagement `owner` |
 | `PUT …/targets/{tid}/credential`, `PUT …/targets/{tid}/artefact` | engagement `owner` |
 | `POST …/runs` | `owner` or `operator` |
 | `POST …/campaigns`, `PATCH …/campaigns/{cid}`, `POST …/detections`, `POST …/traces/import` | `owner` or `operator` |
@@ -49,26 +50,34 @@ What each role needs for common calls:
 | `GET …/alerts` | `owner`, `operator` or `analyst` |
 | reads of engagement, targets, scope, members, runs, findings, ledger, reports | any member |
 
-**Adding people (current gap).** On `main` there is no HTTP route yet to add a member to an
-engagement or to change an org role: the creator of an engagement becomes its `owner`, org `admin`s
-act as `owner` everywhere, and org roles are set at first sign-in (`KHANDAQ_ADMIN_EMAIL`; every
-other allowed login is `member`). Until a member-management spec lands, an admin makes those
-changes with the **owner** database login (the `KHANDAQ_MIGRATION_DATABASE_URL` role, not the
-API's `khandaq_app` login):
+**Adding people.** The creator of an engagement becomes its `owner`; org `admin`s act as `owner`
+everywhere. An owner manages the engagement's members through the API (spec 062; the console has
+no page for it yet), and every change is in the engagement's audit log (`member.added`,
+`member.role_changed`, `member.removed`). `$TOKEN` and `$API` are those of section 2:
+
+```bash
+# add a person who has signed in once: owner | operator | analyst | viewer
+curl -X POST "$API/api/engagements/$ENG/members" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"email": "analyst@example.org", "role": "operator"}'
+# another role, or off the engagement (user_id from GET …/members)
+curl -X PATCH "$API/api/engagements/$ENG/members/$USER_ID" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"role": "analyst"}'
+curl -X DELETE "$API/api/engagements/$ENG/members/$USER_ID" -H "Authorization: Bearer $TOKEN"
+```
+
+A user only exists after their first successful sign-in (`users` is filled from the OIDC `sub`),
+so an unknown email answers 404 until then. An engagement keeps at least one owner (409
+otherwise), and members can be changed in every state, a closed engagement included.
+
+**Org roles (still a gap).** Org roles are set at first sign-in (`KHANDAQ_ADMIN_EMAIL`; every
+other allowed login is `member`) and no route changes them. An admin changes one with the
+**owner** database login (the `KHANDAQ_MIGRATION_DATABASE_URL` role, not the API's `khandaq_app`
+login); no audit entry records it:
 
 ```sql
 -- another person's org role: admin | member | read_only
 UPDATE users SET org_role = 'read_only' WHERE email = 'analyst@example.org';
-
--- add a person to an engagement: owner | operator | analyst | viewer
-INSERT INTO engagement_members (engagement_id, user_id, role)
-SELECT e.id, u.id, 'operator'
-FROM engagements e, users u
-WHERE e.name = 'Acme chat-assistant review' AND u.email = 'analyst@example.org';
 ```
-
-A user only exists after their first successful sign-in (`users` is filled from the OIDC `sub`),
-so run the second statement after they have signed in once.
 
 ## 2. The engagement routine
 
@@ -299,8 +308,8 @@ password manager or KMS as well, outside the backups.
 
 Recorded so nobody hunts for a button that does not exist:
 
-- **No member-management route** — engagement creator = `owner`; org admins act as owners; further
-  members and org roles are set with the SQL in section 1.
+- **Members are managed through the API only** (spec 062): the console lists no members and has
+  no form for them. Org roles have no route at all and are set with the SQL in section 1.
 - **Finding triage is a status and nothing more** — an `analyst` or `owner` sets it in the
   console's finding drawer or with `PATCH /api/engagements/{id}/findings/{finding_id}`
   (`{"status": "fixed", "note": "…"}`; the statuses are `open`, `triaged`, `accepted_risk`,
