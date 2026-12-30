@@ -51,8 +51,9 @@ What each role needs for common calls:
 | reads of engagement, targets, scope, members, runs, findings, ledger, reports | any member |
 
 **Adding people.** The creator of an engagement becomes its `owner`; org `admin`s act as `owner`
-everywhere. An owner manages the engagement's members through the API (spec 062; the console has
-no page for it yet), and every change is in the engagement's audit log (`member.added`,
+everywhere. An owner manages the engagement's members in the **Members** panel of the engagement
+page (add by email, change a role, remove; every member sees the list) or through the API
+(specs 062, 063), and every change is in the engagement's audit log (`member.added`,
 `member.role_changed`, `member.removed`). `$KHANDAQ_TOKEN` and `$API` are those of section 2:
 
 ```bash
@@ -322,8 +323,9 @@ password manager or KMS as well, outside the backups.
 
 Recorded so nobody hunts for a button that does not exist:
 
-- **Members are managed through the API only** (spec 062): the console lists no members and has
-  no form for them. Org roles have no route at all and are set with the SQL in section 1.
+- **Org roles have no route** and are set with the SQL in section 1; engagement members are
+  managed in the console or through the API (specs 062, 063), but only people who have signed
+  in once can be added: there is no invitation.
 - **Finding triage is a status and nothing more** — an `analyst` or `owner` sets it in the
   console's finding drawer or with `PATCH /api/engagements/{id}/findings/{finding_id}`
   (`{"status": "fixed", "note": "…"}`; the statuses are `open`, `triaged`, `accepted_risk`,
