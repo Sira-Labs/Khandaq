@@ -241,6 +241,9 @@ describe("Members panel", () => {
     );
     expect((within(section).getByLabelText("role of adam@example.test") as HTMLSelectElement).disabled).toBe(true);
     expect((within(section).getByRole("button", { name: "Confirm" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(form).getByLabelText("member email") as HTMLInputElement).disabled).toBe(true);
+    expect((within(form).getByLabelText("role") as HTMLSelectElement).disabled).toBe(true);
+    expect((within(section).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.submit(form);
     expect(api.addMember).not.toHaveBeenCalled();
 
@@ -248,6 +251,10 @@ describe("Members panel", () => {
     await waitFor(() =>
       expect((within(form).getByRole("button", { name: "Add member" }) as HTMLButtonElement).disabled).toBe(false),
     );
+    // What was typed before the change is still there, and the fields take input again.
+    const email = within(form).getByLabelText("member email") as HTMLInputElement;
+    expect(email.disabled).toBe(false);
+    expect(email.value).toBe("x@example.test");
   });
 
   it("says when the members could not be read and tries again on Retry", async () => {

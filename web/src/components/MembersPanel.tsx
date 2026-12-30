@@ -152,12 +152,15 @@ export function MembersPanel({ engagementId }: { engagementId: string }) {
             className="min-w-[14rem] flex-1 rounded border border-white/15 bg-black/30 px-2 py-1 text-sm"
             placeholder="email of a person who has signed in"
             value={email}
+            // Not while a change runs: its success empties this field.
+            disabled={busy}
             onChange={(e) => setEmail(e.target.value)}
           />
           <select
             aria-label="role"
             className="rounded border border-white/15 bg-black/30 px-2 py-1 text-sm"
             value={role}
+            disabled={busy}
             onChange={(e) => setRole(e.target.value)}
           >
             {MEMBER_ROLES.map((r) => (
