@@ -24,6 +24,12 @@ vi.mock("../api", async (orig) => {
         { id: "tgt_data", type: "dataset", spec: { digest: DATA }, has_artefact: true, artefact_bytes: 20 },
       ]),
       listRuns: vi.fn(async () => []),
+      // The members panel (spec 063) reads who is on the engagement.
+      listMembers: vi.fn(async () => [{ user_id: "usr_1", role: "owner", email: "owner@example.test" }]),
+      me: vi.fn(async () => ({
+        id: "usr_1", email: "owner@example.test", display_name: null,
+        org_role: "member", csrf_token: "csrf", auth: "session",
+      })),
       // The engagement page also shows the imported traces and the timeline (spec 050).
       listTraces: vi.fn(async () => []),
       // …and the detections beside them (spec 054).

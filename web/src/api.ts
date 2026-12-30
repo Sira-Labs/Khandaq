@@ -148,6 +148,9 @@ export interface Me {
   auth: "session" | "token" | "dev";
 }
 
+/** The roles a member can have on an engagement, as the API stores them (spec 002, 062). */
+export const MEMBER_ROLES = ["owner", "operator", "analyst", "viewer"] as const;
+
 /** One member of an engagement with their role there (spec 002, 052). */
 export interface Member {
   user_id: string;
@@ -632,6 +635,15 @@ export const api = {
   listTraces: (id: string) => request<TraceSummary[]>("GET", `/engagements/${id}/traces`),
   /** The engagement's members and their roles (spec 002); the trace import form's role gate. */
   listMembers: (id: string) => request<Member[]>("GET", `/engagements/${id}/members`),
+  /** Owner only (spec 062): add a person who has signed in, by email; audited by the API. */
+  addMember: (id: string, email: string, role: string) =>
+    request<Member>("POST", `/engagements/${id}/members`, { email, role }),
+  /** Owner only (spec 062): give a member another role. */
+  changeMemberRole: (id: string, userId: string, role: string) =>
+    request<Member>("PATCH", `/engagements/${id}/members/${encodeURIComponent(userId)}`, { role }),
+  /** Owner only (spec 062): take a member off the engagement. */
+  removeMember: (id: string, userId: string) =>
+    request<void>("DELETE", `/engagements/${id}/members/${encodeURIComponent(userId)}`),
   /** Owner or operator (spec 049, 052): the export itself is the body, as pasted or chosen. */
   importTraces: (id: string, body: string | Blob) =>
     postRaw<TraceImportOut>(`/engagements/${id}/traces/import`, body),

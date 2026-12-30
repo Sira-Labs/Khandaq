@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Me, Member } from "../api";
-import { mayTriage, mayWrite } from "../roles";
+import { mayManageMembers, mayTriage, mayWrite } from "../roles";
 
 // Spec 061: who may set a finding's status, as the console sees the API's effective role.
 const me = (org_role: string): Me => ({
@@ -35,5 +35,25 @@ describe("mayTriage", () => {
   it("differs from writing records: an operator writes but does not triage, an analyst the reverse", () => {
     expect(mayWrite(me("member"), as("operator"))).toBe(true);
     expect(mayWrite(me("member"), as("analyst"))).toBe(false);
+  });
+});
+
+// Spec 063: who may manage an engagement's members.
+describe("mayManageMembers", () => {
+  it("is the engagement's owner only", () => {
+    expect(mayManageMembers(me("member"), as("owner"))).toBe(true);
+    for (const role of ["operator", "analyst", "viewer"]) {
+      expect(mayManageMembers(me("member"), as(role))).toBe(false);
+    }
+  });
+
+  it("is not someone who is no member, or whose membership is unknown", () => {
+    expect(mayManageMembers(me("member"), [{ user_id: "usr_2", role: "owner", email: null }])).toBe(false);
+    expect(mayManageMembers(me("member"), undefined)).toBe(false);
+  });
+
+  it("follows the org role first: an admin may, a read-only user may not", () => {
+    expect(mayManageMembers(me("admin"), undefined)).toBe(true);
+    expect(mayManageMembers(me("read_only"), as("owner"))).toBe(false);
   });
 });
