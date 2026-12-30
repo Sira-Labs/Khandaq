@@ -5,6 +5,7 @@ import { api, type Adapter, type RunParams } from "../api";
 import { CampaignsPanel } from "../components/CampaignsPanel";
 import { DetectionsPanel } from "../components/DetectionsPanel";
 import { GuardrailPanel } from "../components/GuardrailPanel";
+import { MembersPanel } from "../components/MembersPanel";
 import { ReportPanel } from "../components/ReportPanel";
 import { RunsPanel } from "../components/RunsPanel";
 import { ScannerConsensusPanel } from "../components/ScannerConsensusPanel";
@@ -122,6 +123,10 @@ export function Engagement({ engagementId }: { engagementId: string }) {
       </div>
 
       <SetupPanel engagement={eng.data} />
+
+      {/* Keyed on the engagement: a half-typed email or an open confirmation is not carried
+          to another engagement's members. */}
+      <MembersPanel key={engagementId} engagementId={engagementId} />
 
       <section className="rounded border border-white/10 p-4">
         <h2 className="mb-2 font-semibold">Run a suite</h2>

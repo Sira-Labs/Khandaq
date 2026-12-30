@@ -14,6 +14,12 @@ vi.mock("../api", async (orig) => {
       })),
       listTargets: vi.fn(async () => [{ id: "tgt_1", type: "llm_endpoint", spec: { host: "gw.acme.test" } }]),
       listRuns: vi.fn(async () => []),
+      // The members panel (spec 063) reads who is on the engagement.
+      listMembers: vi.fn(async () => [{ user_id: "usr_1", role: "owner", email: "owner@example.test" }]),
+      me: vi.fn(async () => ({
+        id: "usr_1", email: "owner@example.test", display_name: null,
+        org_role: "member", csrf_token: "csrf", auth: "session",
+      })),
       listTraces: vi.fn(async () => []),
       listDetections: vi.fn(async () => []),
       listFindings: vi.fn(async () => []),

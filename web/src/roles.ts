@@ -21,3 +21,10 @@ export function mayTriage(me: Me, members: Member[] | undefined): boolean {
   const member = (members ?? []).find((m) => m.user_id === me.id);
   return member?.role === "owner" || member?.role === "analyst";
 }
+
+/** Whether the signed-in user may manage the engagement's members (owner; an org admin). */
+export function mayManageMembers(me: Me, members: Member[] | undefined): boolean {
+  if (me.org_role === "admin") return true;
+  if (me.org_role === "read_only") return false;
+  return (members ?? []).find((m) => m.user_id === me.id)?.role === "owner";
+}

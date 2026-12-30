@@ -1226,8 +1226,20 @@ in `docs/specs/`; the sprint plan is `docs/roadmap/sprints.md`.
       is checked again under the lock, read from the database, because the route's check runs
       before the lock and a demoted owner's waiting request could otherwise restore itself;
       NUL and unpaired surrogates are refused before they reach the driver (review of #139).
-      Next: spec 063 the members in the console (list on the engagement page, add / change /
-      remove for an owner).
+- [x] S12-9 — spec 063 engagement members in the console (nightly run of 2026-12-30, UTC):
+      the engagement page has a **Members** panel: every member reads the list (by email, the
+      own row marked), an owner adds a person by email, changes a role in the row's select and
+      removes a member after an in-place confirmation. No API change. Decisions:
+      `mayManageMembers` (owner; org admin; never org read-only) is a third helper in
+      `roles.ts`; the last-owner rule is not re-implemented, the API's 409 is shown; a role
+      select is controlled by the stored role, so a choice shows only once the list is read
+      again and a refused change falls back by itself; the list is read again after a refusal
+      too, so controls disappear when the caller lost the owner role meanwhile; one change at
+      a time (the panel's controls are disabled while one runs); only Remove asks for
+      confirmation, since an add or a role change is undone with one more click; the two page
+      tests now mock the members reads the page makes.
+      Next: the first open, unblocked item of the sprint plan; spec 058 (#133) is Hermes' and
+      still open.
 
 ## Owner / external dependencies (not software; do not block sprints on these)
 
